@@ -1,19 +1,31 @@
 import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ArrowLeft, Bot, CheckCircle2, Minus, Pause, Play, Plus, RotateCcw, StepForward } from 'lucide-react';
-import { requestNavigationScene, requestSimulationPlan } from '../../services/assessmentService';
+import { getNavigationGraph, requestNavigationScene, requestSimulationPlan } from '../../services/assessmentService';
 import { createPlayback, initialPlaybackState, playbackAt, playbackReducer } from '../../utils/simulationPlayback';
 import { UploadedSimulationScreen } from './UploadedSimulationScreen';
 import { ManualNavigationScreen } from './ManualNavigationScreen';
-import { validatePlayback } from '../../utils/spatialNavigation';
+import { WarehouseSimulationScreen } from './WarehouseSimulationScreen';
+import { obstacleMeasurements, validatePlayback } from '../../utils/spatialNavigation';
 
 const colors = { PASS: '#059669', BLOCKER: '#dc2626', UNKNOWN: '#d97706', 'N/A': '#64748b' };
 const button = 'rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 const line = (points) => points.map((p) => p.join(',')).join(' ');
 
-export function ConnectedSimulationScreen({ facility, robots, initialRobotId, onBack }) {
-  const [mode, setMode] = useState('autonomous');
+export function ConnectedSimulationScreen({ facility, robots, initialRobotId, onRobotSelect, onCalibrate, onBack }) {
+  const [mode, setMode] = useState(facility.floorPlan ? 'manual' : 'autonomous');
+  const [mapping,setMapping]=useState(Boolean(facility.floorPlan));
+  useEffect(()=>{
+    let live=true;
+    if (!facility.floorPlan) { setMapping(false); return ()=>{live=false;}; }
+    setMapping(true);
+    getNavigationGraph(facility.id).then(g=>{
+      if(live) { const ready=g.nodes.length>=2 && g.edges.length>0 && g.floor_plan_sha256===facility.floorPlan.sha256; setMapping(!ready); }
+    }).catch(()=>{});
+    return ()=>{live=false;};
+  },[facility.id,facility.floorPlan?.sha256]);
   const [wifi, setWifi] = useState(facility.floorPlan ? 'project' : 'available');
   const [robotId, setRobotId] = useState(initialRobotId || robots.find((r) => r.id === 'cargomax-amr')?.id || robots[0]?.id);
+  const changeRobot=id=>{setRobotId(id);onRobotSelect?.(id);};
   return <div className="flex h-full min-h-0 flex-col bg-slate-50">
     <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-4 py-2">
       <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Navigation mode</span>
@@ -23,8 +35,13 @@ export function ConnectedSimulationScreen({ facility, robots, initialRobotId, on
       </button>)}
     </div>
     <div className="min-h-0 flex-1">
-      {mode === 'manual' ? <ManualNavigationScreen facility={facility} robots={robots} robotId={robotId} onRobotChange={setRobotId} wifi={wifi} setWifi={setWifi} onBack={onBack} />
-        : <AutonomousSimulationScreen facility={facility} robots={robots} initialRobotId={robotId} onRobotChange={setRobotId} wifi={wifi} setWifi={setWifi} onBack={onBack} />}
+      {mode === 'manual' && facility.floorPlan && mapping ?
+        <UploadedSimulationScreen facility={facility} robots={robots} initialRobotId={robotId} onRobotChange={changeRobot} onBack={onBack}
+          mappingOnly onCalibrate={onCalibrate} onOpenManual={()=>{setMapping(false);}}/>
+        : mode === 'manual' ? <div className="flex h-full min-h-0 flex-col">
+          {facility.floorPlan && <button className="shrink-0 border-b bg-white px-4 py-2 text-left text-xs font-semibold text-blue-700" onClick={()=>setMapping(true)}>Edit uploaded navigation map</button>}
+          <div className="min-h-0 flex-1"><ManualNavigationScreen facility={facility} robots={robots} robotId={robotId} onRobotChange={changeRobot} wifi={wifi} setWifi={setWifi} onBack={onBack} /></div></div>
+        : <AutonomousSimulationScreen facility={facility} robots={robots} initialRobotId={robotId} onRobotChange={changeRobot} wifi={wifi} setWifi={setWifi} onBack={onBack} />}
     </div>
   </div>;
 }
@@ -32,26 +49,27 @@ export function ConnectedSimulationScreen({ facility, robots, initialRobotId, on
 function AutonomousSimulationScreen({ facility, robots, initialRobotId, onRobotChange, wifi, setWifi, onBack }) {
   const [robotId, setRobotId] = useState(robots.find((r) => r.id === initialRobotId)?.id || robots.find((r) => r.id === 'cargomax-amr')?.id || robots[0]?.id);
   const [plan, setPlan] = useState(null);
+  const [scene,setScene]=useState(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [{ time, playing }, dispatch] = useReducer(playbackReducer, initialPlaybackState);
   const [speed, setSpeed] = useState(1);
-  const [layers, setLayers] = useState({ Routes: true, Obstacles: true, Footprint: true, 'Map analysis': true });
+  const [layers, setLayers] = useState({ Routes: true, Obstacles: true, Footprint: true, Distances: true, 'Map analysis': true });
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState([0, 0]);
   const svg = useRef(null);
   const drag = useRef(null);
-  const supported = facility?.id === 'hospital-wing-b' && !facility.floorPlan;
+  const supported = Boolean(facility && !facility.floorPlan);
   const robot = robots.find((r) => r.id === robotId);
 
   useEffect(() => {
     let live = true;
-    setPlan(null); setError(''); dispatch({ type: 'reset' }); setZoom(1); setPan([0, 0]);
+    setPlan(null); setScene(null); setError(''); dispatch({ type: 'reset' }); setZoom(1); setPan([0, 0]);
     if (supported && robotId) {
       Promise.all([requestSimulationPlan(facility.id, robotId, wifi), requestNavigationScene(facility.id, robotId, wifi)]).then(([result, scene]) => {
         const check = validatePlayback(scene, result);
         if (check.status !== 'VALID') throw new Error('Playback validation stopped · ' + check.reason);
-        if (live) setPlan(result);
+        if (live) {setPlan(result);setScene(scene);}
       }).catch((err) => { if (live) setError(err.message); });
     }
     return () => { live = false; };
@@ -94,12 +112,14 @@ function AutonomousSimulationScreen({ facility, robots, initialRobotId, onRobotC
   const changeZoom = (z) => { setZoom(z); setPan([0, 0]); };
   const phase = frame?.phase?.kind;
   const status = !playing && !time ? 'Ready' : frame?.finished ? (plan?.arrived ? 'Arrived' : 'Stopped') : !playing ? 'Paused' : ({ scan: 'Map analysis', plan: 'Planning', blocked: 'Blocked', search: 'Searching', reroute: 'Rerouting' }[phase] || 'Navigating');
+  const nearest=frame && scene ? obstacleMeasurements(scene,frame.at,frame.heading)[0] : null;
   const map = plan?.map;
   const checks = plan?.checks || {};
   const featureNames = { E1: 'Entrance', C1: 'Main corridor', D2: 'Doorway', C3: 'Bypass', R1: 'Ramp', W1: 'Wi-Fi zone' };
   const traveled = playback && frame ? playback.phases.slice(0, frame.index).filter((p) => p.kind === 'move').map((p) => [p.from, p.to]) : [];
   if (frame?.phase.kind === 'move') traveled.push([frame.phase.from, frame.at]);
 
+  if (facility?.blueprintTemplate === 'warehouse-zone-a' && !facility.floorPlan) return <WarehouseSimulationScreen facility={facility} robots={robots} initialRobotId={initialRobotId} onRobotChange={onRobotChange} wifi={wifi} setWifi={setWifi} onBack={onBack}/>;
   if (facility?.floorPlan) return <UploadedSimulationScreen facility={facility} robots={robots} initialRobotId={initialRobotId} onRobotChange={onRobotChange} onBack={onBack} />;
 
   return (
@@ -113,7 +133,7 @@ function AutonomousSimulationScreen({ facility, robots, initialRobotId, onRobotC
             <p className="mt-1 text-sm text-slate-600">Hospital Wing B · Connected illustrative schematic · No live sensor data</p>
           </div>
         </div>
-        {!supported ? <div className="rounded-xl border bg-white p-5 text-sm text-slate-600">The connected demonstration is available for the Hospital Wing B sample without an uploaded floor plan.</div> : (
+        {!supported ? <div className="rounded-xl border bg-white p-5 text-sm text-slate-600">Select a project to open navigation.</div> : (
           <>
             <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
               <label className="text-xs font-semibold text-slate-600">Robot
@@ -180,6 +200,10 @@ function AutonomousSimulationScreen({ facility, robots, initialRobotId, onRobotC
                           <text y="4" fontSize="10" fontWeight="700" textAnchor="middle" fill="#0f172a">{code}</text>
                         </g>)}
                         {layers['Map analysis'] && phase === 'scan' && <circle cx={frame.at[0]} cy={frame.at[1]} r={25 + 720 * time / 1.6} fill="url(#map-scan)" stroke="#60a5fa" strokeDasharray="6 5" />}
+                        {layers.Distances && nearest && <g pointerEvents="none">
+                          <line x1={nearest.robotPoint[0]} y1={nearest.robotPoint[1]} x2={nearest.obstaclePoint[0]} y2={nearest.obstaclePoint[1]} stroke="#c2410c" strokeWidth="3" strokeDasharray="5 3"/>
+                          <text x={(nearest.robotPoint[0]+nearest.obstaclePoint[0])/2} y={(nearest.robotPoint[1]+nearest.obstaclePoint[1])/2-10} textAnchor="middle" fontSize="14" fontWeight="700" fill="#9a3412" stroke="white" strokeWidth="3" paintOrder="stroke">{nearest.bodyCm.toFixed(1)} cm</text>
+                        </g>}
                         {frame && <g transform={`translate(${frame.at[0]} ${frame.at[1]}) rotate(${frame.heading})`}>
                           {layers['Map analysis'] && <circle r="48" fill="url(#map-scan)" stroke="#60a5fa" strokeDasharray="4 5" />}
                           {layers.Footprint && plan.footprint_radius && <circle r={plan.footprint_radius} fill="none" stroke="#2563eb" strokeDasharray="4 3" strokeWidth="2" />}
@@ -213,6 +237,7 @@ function AutonomousSimulationScreen({ facility, robots, initialRobotId, onRobotC
                       <p className="mt-2 text-xs text-slate-600">{robot?.clearanceCm} cm clearance · {robot?.maxSlopeDeg}° max slope · {robot?.wifiRequired ? 'Wi-Fi required' : 'Offline capable'}</p>
                       <div className="mt-3 border-t pt-3 text-sm"><span className="font-semibold">State </span><span className="text-blue-700">{status}</span></div>
                       <p className="mt-1 text-xs text-slate-600">Target · Medicine storage</p>
+                      <p className="mt-1 text-xs text-slate-600">Nearest body clearance · {nearest ? nearest.bodyCm.toFixed(1)+' cm' : 'Unknown'}</p>
                       <p className="mt-1 text-xs text-slate-600">Position · {frame?.at.map((v) => Math.round(v)).join(', ')} map units</p>
                       {phase === 'blocked' && <p className="mt-2 rounded-lg bg-red-50 p-2 text-xs font-semibold text-red-800">{frame.phase.message}</p>}
                     </div>

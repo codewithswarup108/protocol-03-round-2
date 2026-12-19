@@ -82,7 +82,7 @@ def robot_radius_cm(robot):
     return hypot(width, length) / 2
 
 
-def plan_uploaded(project, zones, robot, start_id, goal_id):
+def plan_uploaded(project, zones, robot, start_id, goal_id, *, require_wifi_on_all_edges=True, checks=None):
     graph = NavigationGraph.model_validate(project.navigation_graph or {})
     validate_zone_links(graph, zones)
     floor = project.floor_plan
@@ -119,13 +119,13 @@ def plan_uploaded(project, zones, robot, start_id, goal_id):
                 blocked = True
                 issues.append("Slope exceeds the robot limit.")
         ids = list(edge.zone_ids)
-        if robot.wifi_required:
+        if robot.wifi_required and require_wifi_on_all_edges:
             if not edge.wifi_zone_id:
                 issues.append("Verified Wi-Fi coverage is required for this edge.")
             else:
                 ids.append(edge.wifi_zone_id)
         for zid in dict.fromkeys(ids):
-            check = evaluate_zone_for_robot(by_id[zid], robot)
+            check = (checks or {}).get(by_id[zid].code) or evaluate_zone_for_robot(by_id[zid], robot)
             if check["status"] == "BLOCKER":
                 blocked = True
                 issues.append(check["reason"])

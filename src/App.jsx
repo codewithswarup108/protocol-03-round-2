@@ -37,6 +37,8 @@ import { ReportScreen } from './components/screens/ReportScreen';
 import { ConnectedSimulationScreen } from './components/screens/ConnectedSimulationScreen';
 import { OverviewView, ProjectsView, NewAssessmentView } from './components/screens/WorkspaceViews';
 import { LandingPage } from './components/landing/LandingPage';
+import { RobotNavigator } from './components/RobotNavigator';
+import './screenTransition.css';
 
 function formatNowTime() {
   const d = new Date();
@@ -45,14 +47,47 @@ function formatNowTime() {
 
 export default function App() {
   const [landing,setLanding]=useState(true);
-  return <>
-    <div hidden={landing} className="h-full">
-      <WorkspaceApp onShowLanding={()=>setLanding(true)}/>
-    </div>
-    {landing && <LandingPage onEnter={()=>setLanding(false)}/>}
-  </>;
-}
+  const [exiting,setExiting]=useState(false);
+  const [revealing,setRevealing]=useState(false);
+  const timer=useRef(null);
+  const transitioning=useRef(false);
+  const landingRef=useRef(null);
+  const workspaceRef=useRef(null);
 
+  const switchScreen=useCallback((nextLanding)=>{
+    if (transitioning.current) return;
+    transitioning.current=true;
+    const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setExiting(true);
+    timer.current=window.setTimeout(()=>{
+      setLanding(nextLanding);
+      setExiting(false);
+      setRevealing(true);
+      transitioning.current=false;
+      timer.current=null;
+      window.scrollTo(0,0);
+    },reduced ? 0 : 380);
+  },[]);
+
+  useEffect(()=>{
+    if (!revealing) return;
+    const target=landing ? landingRef.current : workspaceRef.current;
+    target?.focus({preventScroll:true});
+  },[landing,revealing]);
+
+  useEffect(()=>()=>{ if (timer.current!==null) window.clearTimeout(timer.current); },[]);
+
+  return <div className="screen-switch">
+    <div ref={workspaceRef} tabIndex={-1} hidden={landing}
+      className={`screen-layer h-full ${!landing && exiting ? 'screen-exiting' : !landing && revealing ? 'screen-revealing' : ''}`}>
+      <WorkspaceApp onShowLanding={()=>switchScreen(true)}/>
+    </div>
+    {landing && <div ref={landingRef} tabIndex={-1}
+      className={`screen-layer ${exiting ? 'screen-exiting' : revealing ? 'screen-revealing' : ''}`}>
+      <LandingPage onEnter={()=>switchScreen(false)}/>
+    </div>}
+  </div>;
+}
 function WorkspaceApp({ onShowLanding }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -590,6 +625,8 @@ function WorkspaceApp({ onShowLanding }) {
         setUploadState((prev) => ({ ...prev, status: 'uploading', progress: pct }));
       });
       await refreshActiveProject(activeFacility.id);
+      setWorkspaceView('workflow');
+      setActiveStage('simulate');
       setUploadState({ status: 'success', progress: 100, error: null, lastFile: null });
       setSaveStatus('saved');
       pushToast({
@@ -1000,6 +1037,7 @@ function WorkspaceApp({ onShowLanding }) {
             />
           )}
 
+
           {workspaceView === 'projects' && (
             <ProjectsView
               facilities={facilities}
@@ -1082,6 +1120,8 @@ function WorkspaceApp({ onShowLanding }) {
               facility={activeFacility}
               robots={robots}
               initialRobotId={simulationRobotId}
+              onRobotSelect={setSimulationRobotId}
+              onCalibrate={()=>handleSelectStage('analyze')}
               onBack={() => handleSelectStage('match')}
             />
           )}
@@ -1116,6 +1156,9 @@ function WorkspaceApp({ onShowLanding }) {
           />
         )}
       </div>
+
+      <RobotNavigator robot={workspaceView === 'workflow' && activeStage === 'simulate' ? robots.find(r=>r.id===simulationRobotId) || selectedRobots[0] || robots[0] : selectedRobots[0] || robots[0]}
+        phase={workspaceView === 'workflow' ? activeStage : workspaceView}/>
 
       <ConfirmModal
         open={resetModalOpen}

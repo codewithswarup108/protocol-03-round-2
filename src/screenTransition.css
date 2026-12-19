@@ -1,0 +1,30 @@
+.screen-switch {
+  min-height: 100vh;
+  min-height: 100dvh;
+  height: 100%;
+  background: #dce2e4;
+}
+.screen-layer {
+  opacity: 1;
+  outline: none;
+}
+.screen-layer[hidden] {
+  display: none !important;
+}
+.screen-layer.screen-exiting {
+  animation: none;
+  opacity: 0;
+  transition: opacity 380ms ease-in;
+  pointer-events: none;
+}
+.screen-layer.screen-revealing {
+  animation: screen-reveal 520ms ease-out both;
+}
+@keyframes screen-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screen-layer.screen-exiting { transition: none; }
+  .screen-layer.screen-revealing { animation: none; }
+}

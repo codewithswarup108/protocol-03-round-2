@@ -15,11 +15,12 @@ class Settings:
     )
     APP_VERSION: str = os.getenv("APP_VERSION", "0.3.0")
 
-    _default_db_path = (BACKEND_ROOT / "data" / "readiness.db").as_posix()
+    _data_root = Path("/tmp/readiness") if os.getenv("VERCEL") else BACKEND_ROOT / "data"
+    _default_db_path = (_data_root / "readiness.db").as_posix()
     DATABASE_URL: str = os.getenv("DATABASE_URL", f"sqlite:///{_default_db_path}")
 
     # Dedicated persistent upload directory (excluded from Git tracking)
-    _default_upload_dir = (BACKEND_ROOT / "data" / "uploads").resolve()
+    _default_upload_dir = (_data_root / "uploads").resolve()
     UPLOAD_DIR: Path = Path(os.getenv("UPLOAD_DIR", str(_default_upload_dir))).resolve()
 
     # Configurable max upload size (default 15 MB)

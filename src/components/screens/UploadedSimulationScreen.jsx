@@ -8,7 +8,7 @@ const field = 'w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text
 const emptyEdge = { start: '', end: '', width_cm: '', slope_deg: '', verified: false, wifi_zone_id: '', zone_ids: [] };
 const blankGraph = { nodes: [], edges: [], obstacles: [], obstacle_survey_verified: false };
 
-export function UploadedSimulationScreen({ facility, robots, initialRobotId, onRobotChange, onBack }) {
+export function UploadedSimulationScreen({ facility, robots, initialRobotId, onRobotChange, onBack, mappingOnly=false, onOpenManual, onCalibrate }) {
   const [graph, setGraph] = useState(blankGraph);
   const [mode, setMode] = useState('start');
   const [nodeId, setNodeId] = useState('');
@@ -124,8 +124,10 @@ export function UploadedSimulationScreen({ facility, robots, initialRobotId, onR
     <div className="mx-auto max-w-[1500px] space-y-4">
       <div><button className={btn} onClick={onBack}>Back to match</button>
         <p className="mt-3 text-xs font-bold uppercase tracking-widest text-blue-700">Spatial navigation</p>
-        <h1 className="text-2xl font-semibold text-slate-900">Map and simulate uploaded plan</h1>
+        <h1 className="text-2xl font-semibold text-slate-900">Map uploaded plan</h1>
         <p className="text-sm text-slate-600">{facility.name} · {facility.floorPlan.originalFilename}</p>
+        {mappingOnly && onCalibrate && !facility.calibration?.isCalibrated && <button className={btn} onClick={onCalibrate}>Calibrate in Analyze</button>}
+        {mappingOnly && <p className="mt-2 text-sm text-blue-800">Place start, destination and waypoints. Connect them, mark obstacles, verify measurements and save before opening manual navigation.</p>}
       </div>
       {!facility.calibration?.isCalibrated && <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Calibrate this image in Analyze before planning. Map edits can be prepared now.</div>}
       {message && <div role="status" className="rounded-xl border bg-white p-3 text-sm text-slate-700">{message}</div>}
@@ -155,7 +157,7 @@ export function UploadedSimulationScreen({ facility, robots, initialRobotId, onR
             </svg>
             <div className="p-3 text-xs text-slate-600">{mode === 'obstacle' ? 'Click two opposite corners to map a wall or obstacle.' : 'Click the image to place a node. Add waypoints around bends and walls.'} Blue lines are verified connections.</div>
           </div>
-          <div className="rounded-xl border bg-white p-4 space-y-3">
+          {!mappingOnly && <div className="rounded-xl border bg-white p-4 space-y-3">
             <h2 className="font-semibold">Run route simulation</h2>
             <div className="grid gap-2 sm:grid-cols-3">
               <label className="text-xs">Robot<select className={field} value={robotId || ''} onChange={(e) => { setRobotId(e.target.value); onRobotChange(e.target.value); resetPlan(); }}>{robots.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
@@ -175,7 +177,8 @@ export function UploadedSimulationScreen({ facility, robots, initialRobotId, onR
               {[...plan.issues, ...plan.edges.filter((e) => e.status !== 'PASS').flatMap((e) => e.issues)].map((s,i) => <p key={i} className="text-xs text-amber-800">{s}</p>)}
               <ol className="mt-2 max-h-40 overflow-auto text-xs">{frame?.events.map((e,i) => <li key={i}>{e.start.toFixed(1)}s · {e.message}</li>)}</ol>
             </div>}
-          </div>
+          </div>}
+          {mappingOnly && <button className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={!loaded || dirty || graph.nodes.length<2 || !graph.edges.length} onClick={onOpenManual}>Open manual navigation</button>}
         </section>
         <aside className="space-y-3">
           <section className="space-y-2 rounded-xl border bg-white p-4">

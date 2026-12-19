@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Assessment, AssessmentStatus, RobotProfile
 from app.schemas import AssessmentCreate, AssessmentRead
-from app.services import assessment_service, decision_engine, project_service, robot_service, zone_service, simulation_planner, uploaded_navigation, navigation_scene
+from app.services import assessment_service, decision_engine, project_service, robot_service, zone_service, simulation_planner, uploaded_navigation, navigation_scene, warehouse_navigation
 
 router = APIRouter(prefix="/api/projects/{project_id}", tags=["Assessments & Evaluation"])
 
@@ -22,6 +22,18 @@ class SimulationRequest(BaseModel):
     goal_id: str | None = None
 
 
+def navigation_template(project):
+    """Match the blueprint geometry used by the workspace for every project."""
+    templates = ('hospital-wing-b', 'warehouse-zone-a')
+    if project.blueprint_template in templates:
+        return project.blueprint_template
+    if project.id in templates:
+        return project.id
+    # The workspace displays the hospital blueprint when no template is recognized.
+    # Missing or mismatched project measurements remain UNKNOWN in the planner.
+    return 'hospital-wing-b'
+
+
 @router.post('/simulation/scene')
 def get_navigation_scene(project_id: str, payload: SimulationRequest, db: Session = Depends(get_db)):
     project = project_service.get_project(db, project_id)
@@ -31,9 +43,9 @@ def get_navigation_scene(project_id: str, payload: SimulationRequest, db: Sessio
     zones = zone_service.list_zones_for_project(db, project_id)
     if project.floor_plan:
         return navigation_scene.uploaded_scene(project, zones, robot)
-    if project.id == 'hospital-wing-b':
-        return navigation_scene.demo_scene(zones, robot, payload.wifi_scenario)
-    raise HTTPException(422, 'Upload a floor plan or select Hospital Wing B.')
+    if navigation_template(project) == 'warehouse-zone-a':
+        return warehouse_navigation.snapshot(project, zones, robot, payload.wifi_scenario)[0]
+    return navigation_scene.demo_scene(zones, robot, payload.wifi_scenario)
 
 
 @router.get('/navigation-graph')
@@ -70,12 +82,12 @@ def plan_simulation(project_id: str, payload: SimulationRequest, db: Session = D
             raise HTTPException(404, 'Robot profile not found.')
         zones = zone_service.list_zones_for_project(db, project_id)
         return uploaded_navigation.plan_uploaded(project, zones, robot, payload.start_id, payload.goal_id)
-    if project.id != 'hospital-wing-b' or project.floor_plan is not None:
-        raise HTTPException(status_code=422, detail='The connected schematic is available only for the Hospital Wing B sample map.')
     robot = robot_service.get_robot(db, payload.robot_id)
     if not robot:
         raise HTTPException(status_code=404, detail='Robot profile not found.')
     zones = zone_service.list_zones_for_project(db, project_id)
+    if navigation_template(project) == 'warehouse-zone-a':
+        return warehouse_navigation.snapshot(project, zones, robot, payload.wifi_scenario)[1]
     return simulation_planner.build_plan(zones, robot, payload.wifi_scenario)
 
 

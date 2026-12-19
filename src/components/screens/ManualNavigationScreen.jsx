@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { requestNavigationScene } from '../../services/assessmentService';
+import { TemplateBlueprint } from '../TemplateBlueprint';
 import { navigationGuidance, navigationMetrics, obstacleMeasurements, recordAcceptedPose, recordRejectedAttempt, validateMovement } from '../../utils/spatialNavigation';
 
 const btn = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40';
@@ -222,7 +223,7 @@ export function ManualNavigationScreen({ facility, robots, robotId, onRobotChang
                 onPointerUp={up} onPointerCancel={up} style={{ touchAction: 'none' }}
                 viewBox={`${(scene.width-scene.width/zoom)/2+pan[0]} ${(scene.height-scene.height/zoom)/2+pan[1]} ${scene.width/zoom} ${scene.height/zoom}`}
                 className="block w-full bg-slate-100 outline-blue-500" aria-label="Interactive robot floor plan">
-                {scene.sample ? <>
+                {scene.template === 'warehouse-zone-a' ? <TemplateBlueprint facility={facility} scene={scene}/> : scene.sample ? <>
                   <rect width={scene.width} height={scene.height} fill="#e2e8f0" />
                   {[[60,40,220,180,'ENTRANCE'],[300,40,220,180,'NURSE STATION'],[540,40,220,180,'CLINICAL WARD'],[780,10,180,210,'MEDICINE STORAGE'],[60,360,210,170,'PHARMACY']].map(([x,y,w,h,label])=><g key={label}><rect x={x} y={y} width={w} height={h} fill="#f1f5f9" stroke="#64748b" strokeWidth="3"/><text x={x+w/2} y={y+22} textAnchor="middle" fontSize="13" fill="#475569">{label}</text></g>)}
                   {scene.corridors.map((c,i)=><rect key={'w'+i} x={c.rect[0]-3} y={c.rect[1]-3} width={c.rect[2]+6} height={c.rect[3]+6} fill="#64748b"/>)}
@@ -230,7 +231,7 @@ export function ManualNavigationScreen({ facility, robots, robotId, onRobotChang
                 </> : <image href={facility.floorPlan?.imageUrl} width={scene.width} height={scene.height}/>}
                 {scene.sample ? scene.edges.map((e)=><line key={e.id} x1={e.a[0]} y1={e.a[1]} x2={e.b[0]} y2={e.b[1]} stroke="#94a3b8" strokeDasharray="6 6" strokeWidth="2"/>) :
                   scene.corridors.map((e)=><line key={e.id} x1={e.a[0]} y1={e.a[1]} x2={e.b[0]} y2={e.b[1]} stroke={e.status==='PASS'?'#2563eb':'#d97706'} strokeWidth={scene.width/350} strokeDasharray="6 5"/>)}
-                {(scene.constraints || []).filter((c)=>['D2','R1','W1'].includes(c.id)).map((c)=><g key={c.id}>
+                {(scene.constraints || []).filter((c)=>scene.template === 'warehouse-zone-a' || ['D2','R1','W1'].includes(c.id)).map((c)=><g key={c.id}>
                   <rect x={c.rect[0]} y={c.rect[1]} width={c.rect[2]} height={c.rect[3]} fill={tone[c.status] || '#64748b'} fillOpacity={(feedback?.checks || []).some((v)=>v.id===c.id) ? '.5' : '.22'} stroke={tone[c.status] || '#64748b'} strokeWidth="2"/>
                   <text x={c.rect[0]+c.rect[2]/2} y={c.rect[1]+18} textAnchor="middle" fontSize="14" fontWeight="bold" fill={tone[c.status]}>{c.id}</text></g>)}
                 {scene.obstacles.map(([x,y,w,h],i)=><rect key={i} x={x} y={y} width={w} height={h} fill="#ef4444" fillOpacity=".45" stroke="#b91c1c" strokeWidth="2"/>)}

@@ -5,6 +5,12 @@ import { getFloorPlanImageUrl } from './floorPlanService';
 
 const BLUEPRINT_TEMPLATES = createInitialFacilities();
 
+function resolveBlueprintTemplate(template, id) {
+  if (BLUEPRINT_TEMPLATES[template]) return template;
+  if (BLUEPRINT_TEMPLATES[id]) return id;
+  return 'hospital-wing-b';
+}
+
 function getTemplateGeometry(templateKey) {
   const key = templateKey && BLUEPRINT_TEMPLATES[templateKey] ? templateKey : 'hospital-wing-b';
   const tpl = BLUEPRINT_TEMPLATES[key];
@@ -85,7 +91,8 @@ export function mapCalibrationFromApi(rawCal) {
  * In BOTH cases, spatial features align via canonical normalized (0..1) coordinates!
  */
 export function mapProjectFromApi(raw) {
-  const geom = getTemplateGeometry(raw.blueprint_template || raw.id);
+  const template = resolveBlueprintTemplate(raw.blueprint_template, raw.id);
+  const geom = getTemplateGeometry(template);
   const zones = Array.isArray(raw.zones) ? raw.zones.map(mapZoneFromApi) : [];
   const floorPlan = mapFloorPlanFromApi(raw.id, raw.floor_plan);
   const calibration = mapCalibrationFromApi(raw.calibration);
@@ -118,7 +125,7 @@ export function mapProjectFromApi(raw) {
     floorPlan,
     calibration,
     scale: scaleLabel,
-    blueprintTemplate: raw.blueprint_template || 'hospital-wing-b',
+    blueprintTemplate: template,
     zoneCount: raw.zone_count ?? zones.length,
     createdAt: raw.created_at,
     updatedAt: raw.updated_at,
