@@ -37,7 +37,6 @@ import { ReportScreen } from './components/screens/ReportScreen';
 import { ConnectedSimulationScreen } from './components/screens/ConnectedSimulationScreen';
 import { OverviewView, ProjectsView, NewAssessmentView } from './components/screens/WorkspaceViews';
 import { LandingPage } from './components/landing/LandingPage';
-import { RobotNavigator } from './components/RobotNavigator';
 import './screenTransition.css';
 
 function formatNowTime() {
@@ -1157,8 +1156,6 @@ function WorkspaceApp({ onShowLanding }) {
         )}
       </div>
 
-      <RobotNavigator robot={workspaceView === 'workflow' && activeStage === 'simulate' ? robots.find(r=>r.id===simulationRobotId) || selectedRobots[0] || robots[0] : selectedRobots[0] || robots[0]}
-        phase={workspaceView === 'workflow' ? activeStage : workspaceView}/>
 
       <ConfirmModal
         open={resetModalOpen}
