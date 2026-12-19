@@ -24,7 +24,7 @@ from PIL import Image, UnidentifiedImageError
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import FloorPlan, Project
+from app.models import FloorPlan, Project, VerificationStatus
 from app.schemas import CalibrationPoint, CalibrationRead, CalibrationUpdate, UNIT_TO_CM
 
 # Prevent oversized decompression bombs
@@ -177,8 +177,10 @@ async def save_project_floor_plan(
     existing = db.query(FloorPlan).filter(FloorPlan.project_id == project.id).first()
     old_file_path: Path | None = None
     prev_dims: tuple[int, int] | None = None
+    prev_digest = None
     if existing:
         prev_dims = (existing.image_width, existing.image_height)
+        prev_digest = existing.sha256
         try:
             old_file_path = resolve_floor_plan_file(existing, upload_root)
         except HTTPException:
@@ -225,7 +227,7 @@ async def save_project_floor_plan(
 
         # When replacing the floor plan with a new image of different dimensions, reset calibration
         # so stale scale ratios are never misapplied.
-        if prev_dims and (prev_dims[0] != width or prev_dims[1] != height):
+        if prev_digest != digest or (prev_dims and prev_dims != (width, height)):
             project.is_calibrated = False
             project.calibration_p1_x = None
             project.calibration_p1_y = None
@@ -236,6 +238,12 @@ async def save_project_floor_plan(
             project.calibration_input_unit = None
             project.calibration_px_per_cm = None
             project.calibration_updated_at = None
+            # Keep the feature records, while requiring verification against the new image.
+            for zone in project.zones:
+                zone.measurement_verified = False
+                zone.slope_verified = False
+                zone.wifi_verified = False
+                zone.verification_status = VerificationStatus.UNVERIFIED
 
         db.commit()
         db.refresh(record)

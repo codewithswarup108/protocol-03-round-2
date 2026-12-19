@@ -11,6 +11,8 @@ import {
   GitCompareArrows,
   AlertTriangle,
   Trash2,
+  Bot,
+  Route,
 } from 'lucide-react';
 import { FacilityThumbnail } from '../FacilityThumbnail';
 import { StatusBadge } from '../StatusBadge';
@@ -23,7 +25,15 @@ export function OverviewView({
   activeFacilityId,
   onOpenFacility,
   onStartNewAssessment,
+  onLaunchSimulation,
 }) {
+  const [heroRobotId, setHeroRobotId] = useState('cargomax-amr');
+  const heroRobot = robots.find((r) => r.id === heroRobotId) || robots[0];
+  const hospital = facilities['hospital-wing-b'];
+  const feature = (code) => hospital?.features.find((f) => f.code === code);
+  const door = feature('D2')?.properties.clearance;
+  const ramp = feature('R1')?.properties.slope;
+  const wifi = feature('W1')?.properties.wifi;
   const selectedRobots = robots.filter((r) => selectedRobotIds.includes(r.id));
   const facilityList = Object.values(facilities);
 
@@ -41,13 +51,13 @@ export function OverviewView({
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#2563EB]">
-              Workspace Overview
+              Deployment assessment
             </p>
             <h1 className="text-[24px] font-semibold tracking-[-0.025em] text-[#0F172A] mt-0.5">
-              Robot Deployment Readiness &amp; Spatial Compatibility
+              Will this robot fit and operate inside your building?
             </h1>
             <p className="text-[13px] text-[#64748B] mt-1">
-              Portfolio summary across active building assessments and selected autonomous robot profiles.
+              Compare building constraints with robot requirements before deployment.
             </p>
           </div>
 
@@ -60,6 +70,47 @@ export function OverviewView({
             New Assessment
           </button>
         </div>
+
+        {hospital && heroRobot && (
+          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-900 px-5 py-4 text-white">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-blue-300">Spatial compatibility</p>
+                <h2 className="mt-1 text-lg font-semibold">{hospital.name}</h2>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-slate-200">
+                <Bot size={17} /> Robot
+                <select value={heroRobot.id} onChange={(e) => setHeroRobotId(e.target.value)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
+                  {robots.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="grid gap-3 p-4 md:grid-cols-3">
+              {[
+                { name: 'Doorway D2', measured: door?.humanVerified && door.unit?.toLowerCase() === 'cm' ? door.verified : null, required: heroRobot.clearanceCm, unit: 'cm', fails: door?.verified < heroRobot.clearanceCm, delta: door?.verified - heroRobot.clearanceCm },
+                { name: 'Ramp R1', measured: ramp?.humanVerified ? ramp.verified : null, required: heroRobot.maxSlopeDeg, unit: '°', fails: ramp?.verified > heroRobot.maxSlopeDeg, delta: heroRobot.maxSlopeDeg - ramp?.verified },
+                { name: 'Wi-Fi W1', measured: wifi?.humanVerified ? wifi.verified : null, required: heroRobot.wifiRequired ? 'available' : 'optional', wifi: true, fails: heroRobot.wifiRequired && wifi?.verified === 'missing' },
+              ].map((item) => {
+                const unknown = item.measured == null || (item.wifi && item.measured === 'unknown');
+                const na = item.wifi && !heroRobot.wifiRequired;
+                const state = na ? 'N/A' : unknown ? 'UNKNOWN' : item.fails ? 'BLOCKER' : 'PASS';
+                const color = state === 'BLOCKER' ? 'text-red-700 bg-red-50 border-red-200' : state === 'UNKNOWN' ? 'text-amber-700 bg-amber-50 border-amber-200' : state === 'PASS' ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-slate-600 bg-slate-50 border-slate-200';
+                return <div key={item.name} className="rounded-xl border border-slate-200 p-4">
+                  <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">{item.name}</h3><span className={'rounded-full border px-2 py-1 text-[10px] font-bold ' + color}>{state}</span></div>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <div className="rounded-lg bg-slate-50 p-2"><p className="text-[10px] uppercase text-slate-500">Building</p><p className="mt-1 font-mono text-sm font-semibold">{unknown ? 'Unverified' : item.measured + (item.unit || '')}</p></div>
+                    <div className="rounded-lg bg-slate-50 p-2"><p className="text-[10px] uppercase text-slate-500">Robot needs</p><p className="mt-1 font-mono text-sm font-semibold">{item.required}{item.unit || ''}</p></div>
+                  </div>
+                  <p className="mt-2 text-xs text-slate-600">{state === 'BLOCKER' && !item.wifi ? `${Math.abs(item.delta)}${item.unit} outside requirement` : state === 'UNKNOWN' ? 'Field verification required' : state === 'PASS' ? 'Requirement satisfied' : state === 'BLOCKER' ? 'Coverage missing' : 'Not required by robot'}</p>
+                </div>;
+              })}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-3">
+              <p className="text-xs text-slate-600">Explore the connected sample route and watch the robot respond to constraints.</p>
+              <button onClick={() => onLaunchSimulation(heroRobot.id)} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"><Route size={16} /> Launch simulation</button>
+            </div>
+          </section>
+        )}
 
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">

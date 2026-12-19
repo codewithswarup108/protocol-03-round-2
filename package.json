@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Robot Deployment Readiness & Spatial Compatibility — Assess Buildings. Match Robots. Enable Deployment.",
   "scripts": {
+    "start": "python start.py",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview"

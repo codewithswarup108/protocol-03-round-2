@@ -22,6 +22,7 @@ export function VerifyScreen({
   customImageUrl,
 }) {
   const [filter, setFilter] = useState('all');
+  const [showConceptStrip, setShowConceptStrip] = useState(true);
   const stats = getVerificationStats(facility.features);
 
   const filteredFeatures = facility.features.filter((f) => {
@@ -109,6 +110,23 @@ export function VerifyScreen({
           </div>
         </div>
       </div>
+
+      {/* Compact Value-Prop Callout (Dismissible) */}
+      {showConceptStrip && (
+        <div className="bg-[#EFF6FF] border-b border-[#BFDBFE] px-4 py-2 flex items-center justify-between gap-3 text-[12px] text-[#1E3A8A] shrink-0">
+          <p className="leading-snug">
+            <strong>Core Idea:</strong> Verify real doorway widths, ramp slopes &amp; Wi-Fi zones below so our engine tells you which robots can safely operate —{' '}
+            <span className="font-mono-tech font-semibold">D2 = 80 cm</span> passes CareBot (70 cm) but blocks CargoMax (95 cm, <span className="text-[#DC2626] font-semibold">-15 cm</span>). Unverified items never PASS.
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowConceptStrip(false)}
+            className="text-[11px] font-semibold text-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap shrink-0"
+          >
+            Got it
+          </button>
+        </div>
+      )}
 
       {/* Hero Floor Plan Canvas */}
       <div className="flex-1 min-h-[320px] relative">

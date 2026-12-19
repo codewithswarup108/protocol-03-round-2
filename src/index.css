@@ -65,6 +65,96 @@
   animation: routeDash 1.6s linear infinite;
 }
 
+/* Smooth stage transition fade + lift */
+@keyframes stageEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-stage-enter {
+  animation: stageEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Soft ambient glow pulse for active status indicators */
+@keyframes softGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(37, 99, 235, 0);
+  }
+}
+
+.animate-soft-glow {
+  animation: softGlow 2.4s ease-in-out infinite;
+}
+
+/* Blueprint Dark Theme (optional toggle via Header) */
+html.theme-dark,
+html.theme-dark body,
+html.theme-dark #root {
+  background-color: #0b1220;
+  color: #e2e8f0;
+}
+
+html.theme-dark .cad-grid-bg {
+  background-color: #0f172a;
+  background-image:
+    linear-gradient(to right, rgba(96, 165, 250, 0.1) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(96, 165, 250, 0.1) 1px, transparent 1px);
+}
+
+html.theme-dark header,
+html.theme-dark aside > div,
+html.theme-dark .bg-white {
+  background-color: #111b2e !important;
+  color: #e2e8f0;
+}
+
+html.theme-dark .bg-\[\#F8FAFC\] {
+  background-color: #0b1220 !important;
+}
+
+html.theme-dark .border-\[\#E2E8F0\],
+html.theme-dark .border-\[\#CBD5E1\] {
+  border-color: #24324a !important;
+}
+
+html.theme-dark .text-\[\#0F172A\] {
+  color: #f8fafc !important;
+}
+
+html.theme-dark .text-\[\#334155\],
+html.theme-dark .text-\[\#475569\] {
+  color: #cbd5e1 !important;
+}
+
+html.theme-dark .text-\[\#64748B\] {
+  color: #94a3b8 !important;
+}
+
+html.theme-dark input,
+html.theme-dark select,
+html.theme-dark textarea {
+  background-color: #0f172a !important;
+  color: #f1f5f9 !important;
+  border-color: #334155 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-stage-enter,
+  .animate-soft-glow,
+  .route-flow {
+    animation: none !important;
+  }
+}
+
 /* Print layout for Report screen */
 @media print {
   header,

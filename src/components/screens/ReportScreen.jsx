@@ -57,7 +57,7 @@ export function ReportScreen({
                 </span>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFFBEB] border border-[#FDE68A] text-[10.5px] font-medium text-[#92400E]">
                   <Info className="w-3 h-3" />
-                  Phase 1 Frontend Demonstration Output
+                  {evaluation.source === 'backend' ? 'Backend evaluation' : 'Preview evaluation'}
                 </span>
               </div>
 
@@ -493,7 +493,7 @@ export function ReportScreen({
 
         {/* Disclaimer */}
         <footer className="text-center text-[11px] text-[#94A3B8] pb-4">
-          Robot Deployment Readiness &amp; Spatial Compatibility · Assessment tool only, not a formal safety certification system · All values are Phase 1 frontend demonstration data.
+          Robot Deployment Readiness &amp; Spatial Compatibility · Planning assessment only · Seeded specifications are illustrative.
         </footer>
       </div>
     </div>

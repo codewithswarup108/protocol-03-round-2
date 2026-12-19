@@ -73,6 +73,7 @@ class Project(Base):
     scale = Column(String(64), nullable=True)
     blueprint_template = Column(String(64), nullable=False, default="hospital-wing-b")
     floor_plan_path = Column(String(512), nullable=True)
+    navigation_graph = Column(JSON, nullable=True)
 
     # Phase 3: User-provided two-point spatial scale calibration (normalized 0..1 coordinates)
     is_calibrated = Column(Boolean, nullable=False, default=False)

@@ -60,6 +60,7 @@ def _apply_sqlite_migrations(target_engine: Engine) -> None:
     existing_tables = set(insp.get_table_names())
 
     project_new_cols = {
+        "navigation_graph": "JSON",
         "is_calibrated": "BOOLEAN NOT NULL DEFAULT 0",
         "calibration_p1_x": "FLOAT",
         "calibration_p1_y": "FLOAT",

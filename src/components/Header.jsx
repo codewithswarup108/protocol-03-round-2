@@ -12,6 +12,9 @@ import {
   Loader2,
   ChevronRight,
   SlidersHorizontal,
+  Moon,
+  Sun,
+  Route,
 } from 'lucide-react';
 
 export const WORKFLOW_STEPS = [
@@ -19,7 +22,8 @@ export const WORKFLOW_STEPS = [
   { id: 'analyze', label: 'Analyze', stepNum: 2, icon: ScanSearch, desc: 'Simulated AI extraction' },
   { id: 'verify', label: 'Verify', stepNum: 3, icon: CheckSquare, desc: 'Human confirm specs' },
   { id: 'match', label: 'Match', stepNum: 4, icon: GitCompareArrows, desc: 'Deterministic check' },
-  { id: 'report', label: 'Report', stepNum: 5, icon: FileBarChart2, desc: 'Readiness & retrofits' },
+  { id: 'simulate', label: 'Simulate', stepNum: 5, icon: Route, desc: 'Connected route playback' },
+  { id: 'report', label: 'Report', stepNum: 6, icon: FileBarChart2, desc: 'Readiness & retrofits' },
 ];
 
 export function Header({
@@ -34,6 +38,8 @@ export function Header({
   onToggleMobileInspector,
   showInspectorToggle = false,
   workspaceView = 'workflow',
+  theme = 'light',
+  onToggleTheme,
 }) {
   return (
     <header className="h-16 bg-white border-b border-[#E2E8F0] px-3 sm:px-4 lg:px-5 flex items-center justify-between gap-2 shrink-0 z-30">
@@ -182,6 +188,18 @@ export function Header({
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-[#2563EB]" />
             <span className="hidden sm:inline">Inspector</span>
+          </button>
+        )}
+
+        {onToggleTheme && (
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="p-2 rounded-lg text-[#475569] bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] hover:text-[#2563EB] transition-all duration-200"
+            title={theme === 'dark' ? 'Switch to Light CAD theme' : 'Switch to Blueprint Dark theme'}
+            aria-label={theme === 'dark' ? 'Switch to Light CAD theme' : 'Switch to Blueprint Dark theme'}
+          >
+            {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-[#F59E0B]" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
         )}
 

@@ -8,13 +8,27 @@ An interactive architectural intelligence workspace that evaluates building floo
 
 ---
 
-## Current Progress
+## Deployment workflow
 
-- **Phase 1 (Complete & Committed)** — Polished enterprise React + Tailwind + native SVG UI/UX across all five workflow screens (`Capture → Analyze → Verify → Match → Report`).
-- **Phase 2 (Complete)** — Modular Python **FastAPI + SQLAlchemy + SQLite** backend with persistent storage, strict Pydantic validation, idempotent demonstration seeding, REST APIs, Pytest suite, and React frontend API integration.
-- **Upcoming Phases** — Server-side floor-plan capture & upload (Phase 3), Gemini Vision extraction, final backend matching engine, route intelligence, and formal report generation.
+The overview compares building constraints with a selected robot. The workflow includes Capture, Analyze, Verify, Match, Simulate, and Report. The Hospital Wing B simulation uses a connected illustrative schematic with project measurements and a selectable simulated Wi-Fi verification. CargoMax stops before D2, searches the verified graph, and takes the bypass when feasible. Select **Unverified (demo)** or **Project verification** to see the no-route outcome with the default seed data.
 
-> **Disclaimer:** Illustrative demonstration robot specifications and frontend matching rules are used in this phase. This tool is a deployment assessment prototype, not a formal safety certification system.
+The backend uses Dijkstra on independently evaluated edges. Corridor containment and obstacle checks use a conservative bounding circle derived from the robot footprint. Doorway clearance, slope and Wi-Fi are evaluated from the project or the explicitly selected demo scenario. The Hospital Wing B schematic is illustrative. Uploaded plans support a manually mapped navigation graph. All robot specifications and seeded measurements are demonstration data. This is a planning prototype, not a physical controller or safety certification.
+
+The simulation endpoint is `POST /api/projects/hospital-wing-b/simulation/plan` with `robot_id` and `wifi_scenario` (`project`, `available`, or `unknown`). Planning does not change stored verification.
+
+## Simulate an uploaded floor plan
+
+1. Create or open a project and upload a PNG or JPEG floor plan in Capture.
+2. In Analyze, calibrate the image using two points and a known distance. Run AI extraction when configured, or place features manually.
+3. In Verify, confirm measurements and Wi-Fi coverage for the relevant features.
+4. Open Simulate. Place start, goal and waypoint nodes on the image. Connect them with straight segments, adding waypoints around bends.
+5. For each connection, enter its minimum clear width and maximum slope, link applicable features and the verified Wi-Fi zone, then confirm the connection.
+6. Draw walls and obstacles as rectangles. Confirm the complete wall and obstacle survey, then save the navigation map.
+7. Select a robot, start and destination. Evaluate the route and start playback.
+
+Unknown measurements, missing Wi-Fi verification, unverified connections, missing calibration and footprint collisions prevent a route from being cleared. Replacing the image requires reviewing the map and verifying measurements again. Mapping and verification are manual. The image alone cannot establish physical dimensions or connectivity.
+
+Uploaded projects use `GET/PUT /api/projects/{id}/navigation-graph` and `POST /api/projects/{id}/simulation/plan` with `robot_id`, `start_id` and `goal_id`.
 
 ---
 
@@ -61,6 +75,16 @@ Copy `backend/.env.example` to `backend/.env` only if you want to override defau
 ---
 
 ## Running Locally
+
+For a single-command launch from the repository root, install dependencies and run
+
+```powershell
+python -m pip install -r backend/requirements.txt
+npm install
+python start.py
+```
+
+Open `http://localhost:5173`. Select **Launch simulation** on the overview. The launcher expects ports 8000 and 5173 to be free.
 
 ### 1. Start the Backend (FastAPI + SQLite)
 
@@ -125,10 +149,12 @@ Supported `feature_type` values: `doorway`, `corridor`, `ramp`, `obstacle`, `wif
 
 ### Backend Tests (Pytest)
 ```bash
-python -m pytest backend/app/tests -v
+cd backend
+python -m pytest app/tests -v
 ```
 
 ### Frontend Production Build
 ```bash
 npm run build
+node --test src/utils/simulationPlayback.test.js
 ```

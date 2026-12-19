@@ -19,7 +19,11 @@ import {
   validateClientUploadFile,
 } from './services/floorPlanService';
 import { fetchRobots } from './services/robotService';
-import { createPendingAssessment } from './services/assessmentService';
+import {
+  adaptBackendEvaluation,
+  getLatestBackendReport,
+  runBackendEvaluation,
+} from './services/assessmentService';
 import { Header, MobileWorkflowStrip } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { Inspector } from './components/Inspector';
@@ -30,6 +34,7 @@ import { AnalyzeScreen } from './components/screens/AnalyzeScreen';
 import { VerifyScreen } from './components/screens/VerifyScreen';
 import { MatchScreen } from './components/screens/MatchScreen';
 import { ReportScreen } from './components/screens/ReportScreen';
+import { ConnectedSimulationScreen } from './components/screens/ConnectedSimulationScreen';
 import { OverviewView, ProjectsView, NewAssessmentView } from './components/screens/WorkspaceViews';
 
 function formatNowTime() {
@@ -47,8 +52,9 @@ export default function App() {
   const [activeFacilityId, setActiveFacilityId] = useState(null);
   const [selectedRobotIds, setSelectedRobotIds] = useState([]);
 
-  const [workspaceView, setWorkspaceView] = useState('workflow');
+  const [workspaceView, setWorkspaceView] = useState('overview');
   const [activeStage, setActiveStage] = useState('verify');
+  const [simulationRobotId, setSimulationRobotId] = useState(null);
   const [selectedFeatureId, setSelectedFeatureId] = useState(null);
 
   // Canvas interaction state
@@ -73,9 +79,21 @@ export default function App() {
   const [analyzedMap, setAnalyzedMap] = useState({});
   const scanTimerRef = useRef(null);
 
-  const [matchTimestamp, setMatchTimestamp] = useState('Demo snapshot');
+  const [matchTimestamp, setMatchTimestamp] = useState('Not yet evaluated');
+  const [backendEvalRaw, setBackendEvalRaw] = useState(null);
   const [saveStatus, setSaveStatus] = useState('saved');
+  const [theme, setTheme] = useState(() => localStorage.getItem('rdr-theme') || 'light');
   const metaSaveTimerRef = useRef(null);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('theme-dark');
+    } else {
+      root.classList.remove('theme-dark');
+    }
+    localStorage.setItem('rdr-theme', theme);
+  }, [theme]);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
@@ -188,10 +206,12 @@ export default function App() {
     [robots, selectedRobotIds]
   );
 
-  const evaluation = useMemo(
-    () => runCompatibilityEvaluation(activeFacility || { features: [], routes: [] }, selectedRobots),
-    [activeFacility, selectedRobots]
-  );
+  const evaluation = useMemo(() => {
+    if (backendEvalRaw && backendEvalRaw.project_id === activeFacility?.id) {
+      return adaptBackendEvaluation(backendEvalRaw, activeFacility, robots);
+    }
+    return runCompatibilityEvaluation(activeFacility || { features: [], routes: [] }, selectedRobots);
+  }, [backendEvalRaw, activeFacility, selectedRobots, robots]);
 
   const selectedFeature = useMemo(
     () => activeFacility?.features?.find((f) => f.id === selectedFeatureId) || null,
@@ -217,6 +237,13 @@ export default function App() {
     try {
       const fresh = await refreshActiveProject(facilityId);
       setSelectedFeatureId(pickPreferredFeatureId(fresh));
+      try {
+        const latestReport = await getLatestBackendReport(facilityId);
+        setBackendEvalRaw(latestReport);
+        setMatchTimestamp(new Date(latestReport.evaluated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      } catch {
+        setBackendEvalRaw(null);
+      }
       pushToast({
         type: 'info',
         title: 'Facility loaded',
@@ -728,33 +755,26 @@ export default function App() {
 
     setWorkspaceView('workflow');
     setActiveStage('match');
-    setMatchTimestamp(formatNowTime());
+    setSaveStatus('saving');
 
     try {
-      await Promise.all(
-        selectedRobotIds.map((robotId) =>
-          createPendingAssessment(activeFacility.id, robotId, {
-            source: 'phase3_ui_match_trigger',
-            frontend_demo_snapshot: {
-              passed: evaluation.byRobot[robotId]?.counts?.passed ?? 0,
-              blockers: evaluation.byRobot[robotId]?.counts?.blockers ?? 0,
-              unknowns: evaluation.byRobot[robotId]?.counts?.unknowns ?? 0,
-            },
-          })
-        )
-      );
+      const result = await runBackendEvaluation(activeFacility.id, selectedRobotIds);
+      setBackendEvalRaw(result);
+      setMatchTimestamp(formatNowTime());
+      setSaveStatus('saved');
       pushToast({
-        type: 'info',
-        title: 'Match preview updated & queued',
-        message: `Logged ${selectedRobotIds.length} pending assessment record(s) in SQLite.`,
-        duration: 3800,
+        type: result.totals.blockers > 0 ? 'warning' : 'success',
+        title: `Backend Evaluation: ${result.overall_readiness.state}`,
+        message: `${result.totals.passed} PASS · ${result.totals.blockers} BLOCKER · ${result.totals.unknowns} UNKNOWN · ${result.totals.na} N/A (saved to SQLite).`,
+        duration: 4600,
       });
     } catch (err) {
+      setSaveStatus('error');
       pushToast({
-        type: 'warning',
-        title: 'Assessment record not saved',
-        message: err?.message || 'Frontend demo calculation displayed, but backend history log failed.',
-        duration: 4200,
+        type: 'error',
+        title: 'Evaluation failed',
+        message: err?.message || 'Could not execute backend decision engine.',
+        duration: 4500,
       });
     }
   };
@@ -923,6 +943,8 @@ export default function App() {
         onToggleMobileInspector={() => setMobileInspectorOpen((v) => !v)}
         showInspectorToggle={showInspector}
         workspaceView={workspaceView}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       />
 
       <MobileWorkflowStrip
@@ -947,7 +969,10 @@ export default function App() {
           onCloseMobile={() => setMobileMenuOpen(false)}
         />
 
-        <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col">
+        <main
+          key={`${workspaceView}-${activeStage}-${activeFacilityId || 'none'}`}
+          className="flex-1 min-w-0 h-full overflow-hidden flex flex-col animate-stage-enter"
+        >
           {workspaceView === 'overview' && (
             <OverviewView
               facilities={facilities}
@@ -956,6 +981,10 @@ export default function App() {
               activeFacilityId={activeFacilityId}
               onOpenFacility={handleSelectFacility}
               onStartNewAssessment={() => setWorkspaceView('new-assessment')}
+              onLaunchSimulation={(robotId) => {
+                setSimulationRobotId(robotId);
+                handleSelectFacility('hospital-wing-b', 'simulate');
+              }}
             />
           )}
 
@@ -1030,6 +1059,16 @@ export default function App() {
               onRunMatchCheck={handleRunMatchCheck}
               matchTimestamp={matchTimestamp}
               onContinueToReport={() => handleSelectStage('report')}
+              onOpenSimulation={() => handleSelectStage('simulate')}
+            />
+          )}
+
+          {workspaceView === 'workflow' && activeFacility && activeStage === 'simulate' && (
+            <ConnectedSimulationScreen
+              facility={activeFacility}
+              robots={robots}
+              initialRobotId={simulationRobotId}
+              onBack={() => handleSelectStage('match')}
             />
           )}
 

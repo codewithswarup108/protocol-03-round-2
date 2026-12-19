@@ -79,6 +79,43 @@ export function CaptureScreen({
           </button>
         </div>
 
+        {/* Clear 3-Second Product Explanation Banner */}
+        <section className="rounded-2xl bg-white border border-[#BFDBFE] shadow-card p-4 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="space-y-1">
+            <span className="text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#2563EB]">
+              1. Why It Exists
+            </span>
+            <p className="text-[13px] font-semibold text-[#0F172A]">
+              Buildings are built for humans, not robots.
+            </p>
+            <p className="text-[12px] text-[#64748B] leading-relaxed">
+              Narrow doorways, steep ramps, obstacles, and dead Wi-Fi zones cause costly deployment failures.
+            </p>
+          </div>
+          <div className="space-y-1 md:border-l md:border-[#E2E8F0] md:pl-4">
+            <span className="text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#059669]">
+              2. Safety-First Rule
+            </span>
+            <p className="text-[13px] font-semibold text-[#0F172A]">
+              Unknown is never treated as PASS.
+            </p>
+            <p className="text-[12px] text-[#64748B] leading-relaxed">
+              Every AI-extracted or unverified dimension stays <strong className="text-[#92400E]">UNKNOWN</strong> until a human confirms it.
+            </p>
+          </div>
+          <div className="space-y-1 md:border-l md:border-[#E2E8F0] md:pl-4">
+            <span className="text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#7C3AED]">
+              3. Quick Demo Example
+            </span>
+            <p className="text-[13px] font-semibold text-[#0F172A] font-mono-tech">
+              Doorway D2 = 80 cm
+            </p>
+            <p className="text-[12px] text-[#64748B] leading-relaxed">
+              CareBot (70 cm) → <strong className="text-[#059669]">PASS</strong> · CargoMax (95 cm) → <strong className="text-[#DC2626]">BLOCKER (-15 cm)</strong>.
+            </p>
+          </div>
+        </section>
+
         {/* Real Persistent Upload Dropzone */}
         <section
           onDragOver={(e) => {
