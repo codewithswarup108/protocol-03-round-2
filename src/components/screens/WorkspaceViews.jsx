@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   GitCompareArrows,
   AlertTriangle,
+  Trash2,
 } from 'lucide-react';
 import { FacilityThumbnail } from '../FacilityThumbnail';
 import { StatusBadge } from '../StatusBadge';
@@ -146,72 +147,92 @@ export function OverviewView({
   );
 }
 
-export function ProjectsView({ facilities, activeFacilityId, onOpenFacility }) {
+export function ProjectsView({ facilities, activeFacilityId, onOpenFacility, onDeleteFacility }) {
+  const facilityList = Object.values(facilities);
   return (
     <div className="h-full overflow-y-auto bg-[#F8FAFC]">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-5">
         <div>
           <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#0F172A]">Projects</h1>
           <p className="text-[13px] text-[#64748B] mt-0.5">
-            Switch between architectural facilities or jump directly into verification and reporting.
+            Switch between persistent database facilities, open verification, or remove unused assessments.
           </p>
         </div>
 
         <div className="rounded-2xl bg-white border border-[#E2E8F0] shadow-card overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#64748B]">
-                  <th className="py-3 px-5">Facility</th>
-                  <th className="py-3 px-4">Type</th>
-                  <th className="py-3 px-4">Area</th>
-                  <th className="py-3 px-4">Features</th>
-                  <th className="py-3 px-4">Verified</th>
-                  <th className="py-3 px-5 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F1F5F9] text-[13px]">
-                {Object.values(facilities).map((fac) => {
-                  const Icon = fac.id.includes('warehouse') ? Warehouse : Building2;
-                  const ver = getVerificationStats(fac.features);
-                  const isActive = fac.id === activeFacilityId;
-                  return (
-                    <tr key={fac.id} className={isActive ? 'bg-[#EFF6FF]/40' : 'hover:bg-[#F8FAFC]'}>
-                      <td className="py-3.5 px-5">
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-lg bg-[#F1F5F9] flex items-center justify-center">
-                            <Icon className="w-4 h-4 text-[#334155]" />
+          {facilityList.length === 0 ? (
+            <div className="p-10 text-center text-[13px] text-[#64748B]">
+              No projects stored in the database yet. Create a new assessment from the sidebar.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#64748B]">
+                    <th className="py-3 px-5">Facility</th>
+                    <th className="py-3 px-4">Type</th>
+                    <th className="py-3 px-4">Area</th>
+                    <th className="py-3 px-4">Features</th>
+                    <th className="py-3 px-4">Verified</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F1F5F9] text-[13px]">
+                  {facilityList.map((fac) => {
+                    const Icon = fac.id.includes('warehouse') ? Warehouse : Building2;
+                    const ver = getVerificationStats(fac.features);
+                    const isActive = fac.id === activeFacilityId;
+                    return (
+                      <tr key={fac.id} className={isActive ? 'bg-[#EFF6FF]/40' : 'hover:bg-[#F8FAFC]'}>
+                        <td className="py-3.5 px-5">
+                          <div className="flex items-center gap-3">
+                            <div className="w-8 h-8 rounded-lg bg-[#F1F5F9] flex items-center justify-center">
+                              <Icon className="w-4 h-4 text-[#334155]" />
+                            </div>
+                            <div>
+                              <p className="font-semibold text-[#0F172A]">{fac.name}</p>
+                              <p className="text-[11px] text-[#64748B]">{fac.subtitle}</p>
+                            </div>
                           </div>
-                          <div>
-                            <p className="font-semibold text-[#0F172A]">{fac.name}</p>
-                            <p className="text-[11px] text-[#64748B]">{fac.subtitle}</p>
+                        </td>
+                        <td className="py-3.5 px-4 text-[#475569]">{fac.facilityType}</td>
+                        <td className="py-3.5 px-4 font-mono-tech text-[#334155]">{fac.areaSqm} m²</td>
+                        <td className="py-3.5 px-4 font-mono-tech text-[#334155]">{fac.features.length}</td>
+                        <td className="py-3.5 px-4 font-mono-tech">
+                          <span className="inline-flex items-center gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981]" />
+                            {ver.verifiedFeatures}/{ver.totalFeatures}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => onOpenFacility(fac.id, 'capture')}
+                              className="px-3 py-1.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white text-[12px] font-medium transition-colors"
+                            >
+                              Open
+                            </button>
+                            {onDeleteFacility && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteFacility(fac)}
+                                className="p-1.5 rounded-lg border border-[#FECACA] text-[#DC2626] hover:bg-[#FEF2F2] transition-colors"
+                                title={`Delete ${fac.name}`}
+                                aria-label={`Delete ${fac.name}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 text-[#475569]">{fac.facilityType}</td>
-                      <td className="py-3.5 px-4 font-mono-tech text-[#334155]">{fac.areaSqm} m²</td>
-                      <td className="py-3.5 px-4 font-mono-tech text-[#334155]">{fac.features.length}</td>
-                      <td className="py-3.5 px-4 font-mono-tech">
-                        <span className="inline-flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981]" />
-                          {ver.verifiedFeatures}/{ver.totalFeatures}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => onOpenFacility(fac.id, 'capture')}
-                          className="px-3 py-1.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white text-[12px] font-medium transition-colors"
-                        >
-                          Open
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
     </div>

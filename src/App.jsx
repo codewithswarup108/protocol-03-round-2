@@ -1,7 +1,25 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ROBOT_PROFILES, DEFAULT_SELECTED_ROBOTS } from './data/robots';
-import { createInitialFacilities } from './data/facilities';
+import { Loader2, RefreshCw, ServerOff } from 'lucide-react';
 import { runCompatibilityEvaluation } from './utils/rulesEngine';
+import { checkApiHealth } from './services/api';
+import {
+  fetchAllProjectsWithZones,
+  getProject,
+  createProject,
+  updateProject,
+  deleteProject,
+} from './services/projectService';
+import { createZone, updateZone, deleteZone } from './services/zoneService';
+import {
+  analyzeFloorPlan,
+  clearCalibration,
+  deleteFloorPlan,
+  saveCalibration,
+  uploadFloorPlan,
+  validateClientUploadFile,
+} from './services/floorPlanService';
+import { fetchRobots } from './services/robotService';
+import { createPendingAssessment } from './services/assessmentService';
 import { Header, MobileWorkflowStrip } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { Inspector } from './components/Inspector';
@@ -19,58 +37,54 @@ function formatNowTime() {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-function formatBytes(bytes) {
-  if (!bytes) return '0 KB';
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
 export default function App() {
-  const [facilities, setFacilities] = useState(() => createInitialFacilities());
-  const [activeFacilityId, setActiveFacilityId] = useState('hospital-wing-b');
-  const [selectedRobotIds, setSelectedRobotIds] = useState(DEFAULT_SELECTED_ROBOTS);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [apiHealth, setApiHealth] = useState(null);
 
-  // Navigation: workspaceView = 'workflow' | 'overview' | 'projects' | 'new-assessment'
+  const [facilities, setFacilities] = useState({});
+  const [robots, setRobots] = useState([]);
+  const [activeFacilityId, setActiveFacilityId] = useState(null);
+  const [selectedRobotIds, setSelectedRobotIds] = useState([]);
+
   const [workspaceView, setWorkspaceView] = useState('workflow');
-  const [activeStage, setActiveStage] = useState('verify'); // Start straight on hero spatial workspace? Wait: let's evaluate!
-  // Let's check user prompt: Capture is Screen 1, Verify is the hero canvas. Actually starting on 'verify' OR 'capture'?
-  // Usually starting on 'capture' shows the workflow from step 1, OR starting on 'verify' immediately wows judges with the architectural SVG floor plan!
-  // Let's start on 'verify' with D2 selected? Wait — prompt says "Create an impressive initial project experience" under Screen 1 Capture, AND "Make the architectural floor-plan canvas the visual hero". Let's start on 'verify' so the full 3-column desktop workspace (260px sidebar + hero SVG floor plan + 340px inspector) is immediately visible on load, and clicking Step 1 Capture opens the upload & sample facility screen! Actually, let's check: either works, and starting on 'verify' showcases ALL three columns, D1/D2/R1/W1 pins, Inspector amber warning (if we select W1 or D2), and the 5-step header stepper simultaneously! Let's select `f-d2` (Doorway D2: 80 cm — BLOCKER -15 cm for CargoMax AMR) by default so the moment the page opens it looks breathtaking and immediately communicates spatial robotics intelligence.
-
-  const [selectedFeatureId, setSelectedFeatureId] = useState('f-d2');
+  const [activeStage, setActiveStage] = useState('verify');
+  const [selectedFeatureId, setSelectedFeatureId] = useState(null);
 
   // Canvas interaction state
-  const [toolMode, setToolMode] = useState('select'); // 'select' | 'pan' | 'add'
+  const [toolMode, setToolMode] = useState('select');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [showRoutes, setShowRoutes] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
 
-  // Uploaded file preview (per session)
-  const [uploadedFilePreview, setUploadedFilePreview] = useState(null);
+  // Real persistent upload state
+  const [uploadState, setUploadState] = useState({
+    status: 'idle',
+    progress: 0,
+    error: null,
+    lastFile: null,
+  });
 
-  // Simulated AI analysis state
+  // AI analysis state
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
   const [scanStageLabel, setScanStageLabel] = useState('');
-  const [analyzedMap, setAnalyzedMap] = useState({ 'hospital-wing-b': true, 'warehouse-zone-a': true });
+  const [analyzedMap, setAnalyzedMap] = useState({});
   const scanTimerRef = useRef(null);
 
-  // Match check feedback timestamp
   const [matchTimestamp, setMatchTimestamp] = useState('Demo snapshot');
-
-  // Save indicator
   const [saveStatus, setSaveStatus] = useState('saved');
-  const saveTimerRef = useRef(null);
+  const metaSaveTimerRef = useRef(null);
 
-  // Responsive drawers
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
 
-  // Toasts & Modals
   const [toasts, setToasts] = useState([]);
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [pendingDeleteFeature, setPendingDeleteFeature] = useState(null);
+  const [pendingDeleteProject, setPendingDeleteProject] = useState(null);
+  const [pendingDeleteFloorPlan, setPendingDeleteFloorPlan] = useState(false);
 
   const pushToast = useCallback((toast) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -81,306 +95,629 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const markSaving = useCallback(() => {
-    setSaveStatus('saving');
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
+  const pickPreferredFeatureId = (facility) => {
+    if (!facility?.features?.length) return null;
+    const preferred =
+      facility.id === 'hospital-wing-b'
+        ? facility.features.find((f) => f.code === 'D2')
+        : facility.id === 'warehouse-zone-a'
+          ? facility.features.find((f) => f.code === 'D4')
+          : null;
+    return preferred?.id || facility.features[0].id;
+  };
+
+  const refreshActiveProject = useCallback(async (projectId) => {
+    const fresh = await getProject(projectId);
+    setFacilities((prev) => ({ ...prev, [projectId]: fresh }));
+    return fresh;
+  }, []);
+
+  const loadWorkspaceData = useCallback(async ({ preserveSelection = false } = {}) => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [health, robotList, projectMap] = await Promise.all([
+        checkApiHealth(),
+        fetchRobots(),
+        fetchAllProjectsWithZones(),
+      ]);
+
+      setApiHealth(health);
+      setRobots(robotList);
+      setFacilities(projectMap);
+
+      setSelectedRobotIds((prev) => {
+        if (preserveSelection && prev.length > 0) {
+          const valid = prev.filter((id) => robotList.some((r) => r.id === id));
+          return valid.length > 0 ? valid : robotList.map((r) => r.id);
+        }
+        return robotList.map((r) => r.id);
+      });
+
+      const ids = Object.keys(projectMap);
+      const nextActiveId =
+        preserveSelection && activeFacilityId && projectMap[activeFacilityId]
+          ? activeFacilityId
+          : projectMap['hospital-wing-b']
+            ? 'hospital-wing-b'
+            : ids[0] || null;
+
+      setActiveFacilityId(nextActiveId);
+
+      const nextFac = nextActiveId ? projectMap[nextActiveId] : null;
+      if (nextFac) {
+        setSelectedFeatureId((prevFeat) => {
+          if (preserveSelection && prevFeat && nextFac.features.some((f) => f.id === prevFeat)) {
+            return prevFeat;
+          }
+          return pickPreferredFeatureId(nextFac);
+        });
+      } else {
+        setSelectedFeatureId(null);
+      }
+
+      const initialAnalyzed = {};
+      Object.values(projectMap).forEach((p) => {
+        initialAnalyzed[p.id] = p.features.length > 0;
+      });
+      setAnalyzedMap(initialAnalyzed);
       setSaveStatus('saved');
-    }, 450);
+    } catch (err) {
+      setLoadError(err?.message || 'Could not connect to the backend API.');
+      setSaveStatus('error');
+    } finally {
+      setLoading(false);
+    }
+  }, [activeFacilityId]);
+
+  useEffect(() => {
+    loadWorkspaceData({ preserveSelection: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     return () => {
       if (scanTimerRef.current) clearInterval(scanTimerRef.current);
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      if (metaSaveTimerRef.current) clearTimeout(metaSaveTimerRef.current);
     };
   }, []);
 
-  // Derived active facility & robots
-  const activeFacility = facilities[activeFacilityId] || Object.values(facilities)[0];
+  const activeFacility = activeFacilityId ? facilities[activeFacilityId] : Object.values(facilities)[0] || null;
   const selectedRobots = useMemo(
-    () => ROBOT_PROFILES.filter((r) => selectedRobotIds.includes(r.id)),
-    [selectedRobotIds]
+    () => robots.filter((r) => selectedRobotIds.includes(r.id)),
+    [robots, selectedRobotIds]
   );
 
-  // Deterministic frontend rules evaluation — live reactive to ALL edits
   const evaluation = useMemo(
-    () => runCompatibilityEvaluation(activeFacility, selectedRobots),
+    () => runCompatibilityEvaluation(activeFacility || { features: [], routes: [] }, selectedRobots),
     [activeFacility, selectedRobots]
   );
 
   const selectedFeature = useMemo(
-    () => activeFacility.features.find((f) => f.id === selectedFeatureId) || null,
+    () => activeFacility?.features?.find((f) => f.id === selectedFeatureId) || null,
     [activeFacility, selectedFeatureId]
   );
 
-  // Handlers
   const handleSelectStage = (stageId) => {
     setWorkspaceView('workflow');
     setActiveStage(stageId);
   };
 
-  const handleSelectFacility = (facilityId, targetStage = null) => {
+  const handleSelectFacility = async (facilityId, targetStage = null) => {
     setActiveFacilityId(facilityId);
-    const nextFac = facilities[facilityId];
-    if (nextFac?.features?.length) {
-      // Pick iconic demo feature per facility
-      const preferred =
-        facilityId === 'hospital-wing-b'
-          ? nextFac.features.find((f) => f.code === 'D2')
-          : nextFac.features.find((f) => f.code === 'D4');
-      setSelectedFeatureId(preferred?.id || nextFac.features[0].id);
-    } else {
-      setSelectedFeatureId(null);
-    }
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setToolMode('select');
+    setUploadState({ status: 'idle', progress: 0, error: null, lastFile: null });
     if (targetStage) {
       setWorkspaceView('workflow');
       setActiveStage(targetStage);
     }
-    pushToast({
-      type: 'info',
-      title: 'Facility switched',
-      message: `Loaded ${nextFac?.name || facilityId} floor plan.`,
-      duration: 2600,
-    });
+
+    try {
+      const fresh = await refreshActiveProject(facilityId);
+      setSelectedFeatureId(pickPreferredFeatureId(fresh));
+      pushToast({
+        type: 'info',
+        title: 'Facility loaded',
+        message: `Synced ${fresh.name} (${fresh.features.length} features) from database.`,
+        duration: 2400,
+      });
+    } catch (err) {
+      setSaveStatus('error');
+      pushToast({
+        type: 'error',
+        title: 'Failed to load facility',
+        message: err?.message || 'Unable to fetch project details from backend.',
+        duration: 4000,
+      });
+    }
   };
 
   const handleToggleRobot = (robotId) => {
     setSelectedRobotIds((prev) =>
       prev.includes(robotId) ? prev.filter((id) => id !== robotId) : [...prev, robotId]
     );
-    markSaving();
   };
 
   const handleSelectFeature = (featureId) => {
     setSelectedFeatureId(featureId);
-    // On tablet/mobile where inspector is a drawer, open it smoothly when clicking a pin
     if (window.innerWidth < 1280) {
       setMobileInspectorOpen(true);
     }
   };
 
-  const handleSaveFeature = (updatedFeature) => {
-    setFacilities((prev) => {
-      const fac = prev[activeFacilityId];
-      return {
-        ...prev,
-        [activeFacilityId]: {
-          ...fac,
-          features: fac.features.map((f) => (f.id === updatedFeature.id ? updatedFeature : f)),
-        },
-      };
-    });
-    markSaving();
-    pushToast({
-      type: 'success',
-      title: 'Feature updated',
-      message: `${updatedFeature.name} saved and rules recalculated.`,
-      duration: 2600,
-    });
+  const handleSaveFeature = async (updatedFeature) => {
+    setSaveStatus('saving');
+    try {
+      const saved = await updateZone(updatedFeature.id, updatedFeature);
+      setFacilities((prev) => {
+        const fac = prev[activeFacilityId];
+        if (!fac) return prev;
+        return {
+          ...prev,
+          [activeFacilityId]: {
+            ...fac,
+            features: fac.features.map((f) => (f.id === saved.id ? saved : f)),
+          },
+        };
+      });
+      setSaveStatus('saved');
+      pushToast({
+        type: 'success',
+        title: 'Saved to database',
+        message: `${saved.name} updated and persisted.`,
+        duration: 2600,
+      });
+    } catch (err) {
+      setSaveStatus('error');
+      pushToast({
+        type: 'error',
+        title: 'Could not save feature',
+        message: err?.message || 'Validation failed or backend unreachable.',
+        duration: 4500,
+      });
+    }
   };
 
-  const handleAddFeatureAt = (x, y) => {
+  const handleAddFeatureAt = async (placement) => {
+    if (!activeFacility) return;
+    const { x, y, normX, normY, type = 'doorway', name } = placement;
     const existingCount = activeFacility.features.length + 1;
-    const code = `F${existingCount}`;
-    const newFeature = {
-      id: `f-custom-${Date.now()}`,
+    const prefixMap = {
+      doorway: 'D',
+      corridor: 'C',
+      ramp: 'R',
+      obstacle: 'OBS',
+      wifi: 'W',
+      entrance: 'E',
+      intersection: 'INT',
+      destination: 'DST',
+    };
+    const code = `${prefixMap[type] || 'F'}${existingCount}`;
+    const isRamp = type === 'ramp';
+    const isWifi = type === 'wifi';
+
+    const draft = {
       code,
-      name: `New Feature ${code}`,
-      type: 'doorway',
+      name: name || `New ${type} ${code}`,
+      type,
       zone: 'User-placed marker',
       x,
       y,
-      unit: 'cm',
-      isPrimaryDemo: false,
-      notes: 'Added manually on the architectural floor plan. Confirm measurement to include in PASS.',
-      properties: {
-        clearance: {
-          label: 'Clear Opening Width',
-          estimated: 90,
-          verified: null,
-          unit: 'cm',
-          humanVerified: false,
-          ruleKey: 'clearanceCm',
-        },
-      },
+      normX,
+      normY,
+      unit: isRamp ? '°' : isWifi ? 'signal' : 'cm',
+      notes: 'Manually placed on the spatial canvas. Human verification required.',
+      properties: isRamp
+        ? {
+            slope: {
+              label: 'Incline Grade Angle',
+              estimated: null,
+              verified: null,
+              unit: '°',
+              humanVerified: false,
+              ruleKey: 'maxSlopeDeg',
+            },
+          }
+        : isWifi
+          ? {
+              wifi: {
+                label: 'Active Wi-Fi Coverage',
+                estimated: 'unknown',
+                verified: 'unknown',
+                unit: 'state',
+                humanVerified: false,
+                ruleKey: 'wifiRequired',
+              },
+            }
+          : {
+              clearance: {
+                label: 'Clear Opening Width',
+                estimated: null,
+                verified: null,
+                unit: 'cm',
+                humanVerified: false,
+                ruleKey: 'clearanceCm',
+              },
+            },
     };
 
-    setFacilities((prev) => {
-      const fac = prev[activeFacilityId];
-      return {
-        ...prev,
-        [activeFacilityId]: {
-          ...fac,
-          features: [...fac.features, newFeature],
-        },
-      };
-    });
-    setSelectedFeatureId(newFeature.id);
-    setToolMode('select');
-    if (window.innerWidth < 1280) {
-      setMobileInspectorOpen(true);
+    setSaveStatus('saving');
+    try {
+      const created = await createZone(activeFacility.id, draft);
+      setFacilities((prev) => {
+        const fac = prev[activeFacility.id];
+        if (!fac) return prev;
+        return {
+          ...prev,
+          [activeFacility.id]: {
+            ...fac,
+            features: [...fac.features, created],
+          },
+        };
+      });
+      setSelectedFeatureId(created.id);
+      setToolMode('select');
+      if (window.innerWidth < 1280) {
+        setMobileInspectorOpen(true);
+      }
+      setSaveStatus('saved');
+      pushToast({
+        type: 'warning',
+        title: 'Feature saved as UNKNOWN',
+        message: `${created.name} persisted with normalized coordinates (${normX.toFixed(2)}, ${normY.toFixed(2)}).`,
+        duration: 3400,
+      });
+    } catch (err) {
+      setSaveStatus('error');
+      pushToast({
+        type: 'error',
+        title: 'Failed to create feature',
+        message: err?.message || 'Could not save new spatial feature.',
+        duration: 4500,
+      });
     }
-    markSaving();
-    pushToast({
-      type: 'warning',
-      title: 'Feature pin added',
-      message: `${newFeature.name} placed as UNKNOWN until verified.`,
-      duration: 3200,
-    });
   };
 
-  const handleConfirmDeleteFeature = () => {
-    if (!pendingDeleteFeature) return;
+  const handleSaveCalibration = async ({ point1, point2, distance, unit }) => {
+    if (!activeFacility) return;
+    setSaveStatus('saving');
+    try {
+      await saveCalibration(activeFacility.id, { point1, point2, distance, unit });
+      const fresh = await refreshActiveProject(activeFacility.id);
+      setSaveStatus('saved');
+      pushToast({
+        type: 'success',
+        title: 'Scale calibration saved',
+        message: `Reference ${distance} ${unit} stored (1 px ≈ ${fresh.calibration.cmPerPx} cm). Features remain unverified until confirmed.`,
+        duration: 4200,
+      });
+    } catch (err) {
+      setSaveStatus('error');
+      pushToast({
+        type: 'error',
+        title: 'Calibration failed',
+        message: err?.message || 'Could not save calibration reference.',
+        duration: 4500,
+      });
+    }
+  };
+
+  const handleClearCalibration = async () => {
+    if (!activeFacility) return;
+    setSaveStatus('saving');
+    try {
+      await clearCalibration(activeFacility.id);
+      await refreshActiveProject(activeFacility.id);
+      setSaveStatus('saved');
+      pushToast({
+        type: 'info',
+        title: 'Calibration cleared',
+        message: 'Project is now marked UNCALIBRATED.',
+        duration: 3000,
+      });
+    } catch (err) {
+      setSaveStatus('error');
+      pushToast({
+        type: 'error',
+        title: 'Failed to clear calibration',
+        message: err?.message || 'Backend error clearing scale.',
+      });
+    }
+  };
+
+  const handleConfirmDeleteFeature = async () => {
+    if (!pendingDeleteFeature || !activeFacility) return;
     const targetId = pendingDeleteFeature.id;
     const targetName = pendingDeleteFeature.name;
-    setFacilities((prev) => {
-      const fac = prev[activeFacilityId];
-      return {
-        ...prev,
-        [activeFacilityId]: {
-          ...fac,
-          features: fac.features.filter((f) => f.id !== targetId),
-        },
-      };
-    });
-    if (selectedFeatureId === targetId) {
-      setSelectedFeatureId(null);
+    setSaveStatus('saving');
+    try {
+      await deleteZone(targetId);
+      setFacilities((prev) => {
+        const fac = prev[activeFacility.id];
+        if (!fac) return prev;
+        return {
+          ...prev,
+          [activeFacility.id]: {
+            ...fac,
+            features: fac.features.filter((f) => f.id !== targetId),
+          },
+        };
+      });
+      if (selectedFeatureId === targetId) {
+        setSelectedFeatureId(null);
+      }
+      setPendingDeleteFeature(null);
+      setSaveStatus('saved');
+      pushToast({
+        type: 'info',
+        title: 'Feature deleted',
+        message: `Removed ${targetName} from database.`,
+        duration: 2800,
+      });
+    } catch (err) {
+      setSaveStatus('error');
+      setPendingDeleteFeature(null);
+      pushToast({
+        type: 'error',
+        title: 'Delete failed',
+        message: err?.message || 'Could not delete feature from database.',
+        duration: 4500,
+      });
     }
-    setPendingDeleteFeature(null);
-    markSaving();
-    pushToast({
-      type: 'info',
-      title: 'Feature removed',
-      message: `Deleted ${targetName} from ${activeFacility.name}.`,
-      duration: 2800,
-    });
+  };
+
+  const handleConfirmDeleteProject = async () => {
+    if (!pendingDeleteProject) return;
+    const targetId = pendingDeleteProject.id;
+    const targetName = pendingDeleteProject.name;
+    setSaveStatus('saving');
+    try {
+      await deleteProject(targetId);
+      setFacilities((prev) => {
+        const next = { ...prev };
+        delete next[targetId];
+        const remainingIds = Object.keys(next);
+        if (activeFacilityId === targetId) {
+          const fallbackId = remainingIds[0] || null;
+          setActiveFacilityId(fallbackId);
+          setSelectedFeatureId(fallbackId ? pickPreferredFeatureId(next[fallbackId]) : null);
+        }
+        return next;
+      });
+      setPendingDeleteProject(null);
+      setSaveStatus('saved');
+      pushToast({
+        type: 'info',
+        title: 'Project deleted',
+        message: `Removed ${targetName}, stored images, and associated zones from database.`,
+        duration: 3200,
+      });
+    } catch (err) {
+      setSaveStatus('error');
+      setPendingDeleteProject(null);
+      pushToast({
+        type: 'error',
+        title: 'Delete failed',
+        message: err?.message || 'Could not delete project from database.',
+        duration: 4500,
+      });
+    }
   };
 
   const handleUpdateFacilityMeta = (patch) => {
+    if (!activeFacility) return;
+    const projectId = activeFacility.id;
     setFacilities((prev) => ({
       ...prev,
-      [activeFacilityId]: {
-        ...prev[activeFacilityId],
+      [projectId]: {
+        ...prev[projectId],
         ...patch,
       },
     }));
-    markSaving();
+
+    setSaveStatus('saving');
+    if (metaSaveTimerRef.current) clearTimeout(metaSaveTimerRef.current);
+    metaSaveTimerRef.current = setTimeout(async () => {
+      try {
+        await updateProject(projectId, patch);
+        setSaveStatus('saved');
+      } catch (err) {
+        setSaveStatus('error');
+        pushToast({
+          type: 'error',
+          title: 'Metadata save failed',
+          message: err?.message || 'Could not persist project update.',
+          duration: 4000,
+        });
+      }
+    }, 550);
   };
 
-  const handleUploadFile = (file) => {
-    const isImage = file.type.startsWith('image/') || file.name.toLowerCase().endsWith('.svg');
-    const url = isImage ? URL.createObjectURL(file) : null;
-    setUploadedFilePreview({
-      name: file.name,
-      sizeLabel: formatBytes(file.size),
-      url,
-    });
-    handleUpdateFacilityMeta({ uploadedFile: file.name });
-    pushToast({
-      type: 'success',
-      title: 'Floor plan loaded',
-      message: `${file.name} attached locally for Phase 1 overlay preview.`,
-      duration: 3200,
-    });
-  };
-
-  const handleClearUpload = () => {
-    if (uploadedFilePreview?.url) {
-      URL.revokeObjectURL(uploadedFilePreview.url);
+  // Real multipart floor-plan upload to FastAPI backend
+  const handleUploadFile = async (file) => {
+    if (!activeFacility) return;
+    const clientError = validateClientUploadFile(file);
+    if (clientError) {
+      setUploadState({ status: 'error', progress: 0, error: clientError, lastFile: null });
+      pushToast({ type: 'error', title: 'Invalid floor-plan file', message: clientError, duration: 4500 });
+      return;
     }
-    setUploadedFilePreview(null);
+
+    setUploadState({ status: 'uploading', progress: 5, error: null, lastFile: file });
+    setSaveStatus('saving');
+    try {
+      const meta = await uploadFloorPlan(activeFacility.id, file, (pct) => {
+        setUploadState((prev) => ({ ...prev, status: 'uploading', progress: pct }));
+      });
+      await refreshActiveProject(activeFacility.id);
+      setUploadState({ status: 'success', progress: 100, error: null, lastFile: null });
+      setSaveStatus('saved');
+      pushToast({
+        type: 'success',
+        title: 'Floor plan uploaded',
+        message: `${meta.original_filename} (${meta.image_width}×${meta.image_height} px) persisted on backend.`,
+        duration: 3800,
+      });
+    } catch (err) {
+      const msg = err?.message || 'Upload failed.';
+      setUploadState({ status: 'error', progress: 0, error: msg, lastFile: file });
+      setSaveStatus('error');
+      pushToast({ type: 'error', title: 'Upload failed', message: msg, duration: 5000 });
+    }
+  };
+
+  const handleRetryUpload = () => {
+    if (uploadState.lastFile) {
+      handleUploadFile(uploadState.lastFile);
+    }
+  };
+
+  const handleConfirmRemoveFloorPlan = async () => {
+    if (!activeFacility) return;
+    setPendingDeleteFloorPlan(false);
+    setSaveStatus('saving');
+    try {
+      await deleteFloorPlan(activeFacility.id);
+      await refreshActiveProject(activeFacility.id);
+      setUploadState({ status: 'idle', progress: 0, error: null, lastFile: null });
+      setSaveStatus('saved');
+      pushToast({
+        type: 'info',
+        title: 'Floor plan removed',
+        message: 'Uploaded image deleted from backend storage. Sample blueprint restored.',
+        duration: 3200,
+      });
+    } catch (err) {
+      setSaveStatus('error');
+      pushToast({
+        type: 'error',
+        title: 'Remove failed',
+        message: err?.message || 'Could not remove uploaded floor plan.',
+      });
+    }
   };
 
   /**
-   * Simulated AI analysis scan.
-   * Explicitly resets all extracted candidate features to unverified UNKNOWN
-   * so human verification invariant is faithfully demonstrated.
+   * Real backend Gemini AI extraction endpoint with honest fallback handling.
+   * All extracted features begin strictly as UNVERIFIED / UNKNOWN.
    */
-  const handleRunAnalysis = () => {
-    if (isScanning) return;
+  const handleRunAnalysis = async () => {
+    if (isScanning || !activeFacility) return;
     setIsScanning(true);
-    setScanProgress(5);
-    setScanStageLabel('Initializing architectural vector pass (simulated)…');
+    setScanProgress(12);
+    setScanStageLabel('Sending floor plan to backend AI extraction service…');
 
-    const stages = [
-      { at: 20, label: 'Detecting wall boundaries & corridor spines…' },
-      { at: 45, label: 'Extracting candidate doorways & clearance pinch points…' },
-      { at: 70, label: 'Identifying ramp transitions & connectivity dead-zone candidates…' },
-      { at: 90, label: 'Flagging all AI estimates as UNKNOWN pending human verification…' },
-    ];
-
-    let pct = 5;
+    if (scanTimerRef.current) clearInterval(scanTimerRef.current);
     scanTimerRef.current = setInterval(() => {
-      pct += 7;
-      if (pct >= 100) {
-        clearInterval(scanTimerRef.current);
-        setScanProgress(100);
-        setIsScanning(false);
-        setScanStageLabel('Complete');
+      setScanProgress((prev) => (prev < 82 ? prev + 6 : prev));
+    }, 280);
 
-        // Mark all rule properties unverified (AI estimates only → UNKNOWN)
-        setFacilities((prev) => {
-          const fac = prev[activeFacilityId];
-          return {
-            ...prev,
-            [activeFacilityId]: {
-              ...fac,
-              features: fac.features.map((f) => {
-                const updatedProps = {};
-                Object.entries(f.properties || {}).forEach(([key, prop]) => {
-                  updatedProps[key] = {
-                    ...prop,
-                    humanVerified: false,
-                  };
-                });
-                return { ...f, properties: updatedProps };
-              }),
-            },
-          };
-        });
+    try {
+      const result = await analyzeFloorPlan(activeFacility.id);
+      clearInterval(scanTimerRef.current);
+      setScanProgress(100);
+      setIsScanning(false);
 
-        setAnalyzedMap((prev) => ({ ...prev, [activeFacilityId]: true }));
-        markSaving();
+      if (result.fallback) {
+        setScanStageLabel(result.message);
         pushToast({
           type: 'warning',
-          title: 'Simulated analysis finished',
-          message: 'Detected candidate zones. All items require human verification.',
+          title: 'AI extraction fallback',
+          message: result.message,
+          duration: 6000,
+        });
+      } else {
+        await refreshActiveProject(activeFacility.id);
+        setAnalyzedMap((prev) => ({ ...prev, [activeFacility.id]: true }));
+        setScanStageLabel(result.message);
+        pushToast({
+          type: 'warning',
+          title: `Extracted ${result.extracted_count} candidate zone(s)`,
+          message: 'All AI items are marked UNVERIFIED / UNKNOWN and require human verification.',
           duration: 5500,
         });
-        return;
       }
-
-      setScanProgress(pct);
-      const found = [...stages].reverse().find((s) => pct >= s.at);
-      if (found) setScanStageLabel(found.label);
-    }, 170);
+    } catch (err) {
+      clearInterval(scanTimerRef.current);
+      setIsScanning(false);
+      setScanProgress(0);
+      setScanStageLabel('AI extraction unavailable — place markers manually.');
+      pushToast({
+        type: 'error',
+        title: 'Analysis error',
+        message: err?.message || 'Unable to run floor-plan analysis. Place features manually.',
+        duration: 5000,
+      });
+    }
   };
 
-  const handleApplyDemoVerifiedPreset = () => {
-    const fresh = createInitialFacilities()[activeFacilityId];
-    if (!fresh) return;
-    setFacilities((prev) => ({
-      ...prev,
-      [activeFacilityId]: {
-        ...prev[activeFacilityId],
-        features: fresh.features,
-      },
-    }));
-    markSaving();
-    pushToast({
-      type: 'success',
-      title: 'Demo preset restored',
-      message: 'Verified structural dimensions loaded; Wi-Fi remains unverified (UNKNOWN).',
-      duration: 3600,
-    });
+  const handleApplyDemoVerifiedPreset = async () => {
+    if (!activeFacility) return;
+    setSaveStatus('saving');
+    try {
+      const updated = await Promise.all(
+        activeFacility.features.map((f) => {
+          if (f.type === 'wifi') {
+            return updateZone(f.id, {
+              ...f,
+              properties: {
+                ...f.properties,
+                wifi: { ...f.properties.wifi, humanVerified: false, verified: 'unknown' },
+              },
+            });
+          }
+          if (f.type === 'ramp') {
+            const val = f.properties.slope?.verified ?? f.properties.slope?.estimated;
+            return updateZone(f.id, {
+              ...f,
+              properties: {
+                ...f.properties,
+                slope: { ...f.properties.slope, verified: val, humanVerified: val !== null && val !== undefined },
+              },
+            });
+          }
+          const val = f.properties.clearance?.verified ?? f.properties.clearance?.estimated;
+          return updateZone(f.id, {
+            ...f,
+            properties: {
+              ...f.properties,
+              clearance: {
+                ...f.properties.clearance,
+                verified: val,
+                humanVerified: val !== null && val !== undefined,
+              },
+            },
+          });
+        })
+      );
+      setFacilities((prev) => ({
+        ...prev,
+        [activeFacility.id]: {
+          ...prev[activeFacility.id],
+          features: updated,
+        },
+      }));
+      setSaveStatus('saved');
+      pushToast({
+        type: 'success',
+        title: 'Demo verification saved',
+        message: 'Structural dimensions confirmed in SQLite; Wi-Fi remains UNKNOWN.',
+        duration: 3600,
+      });
+    } catch (err) {
+      setSaveStatus('error');
+      pushToast({
+        type: 'error',
+        title: 'Preset save failed',
+        message: err?.message || 'Unable to update zones in backend.',
+      });
+    }
   };
 
-  const handleRunMatchCheck = () => {
-    if (selectedRobotIds.length === 0) {
+  const handleRunMatchCheck = async () => {
+    if (!activeFacility || selectedRobotIds.length === 0) {
       pushToast({
         type: 'warning',
         title: 'No robot selected',
@@ -388,31 +725,56 @@ export default function App() {
       });
       return;
     }
+
     setWorkspaceView('workflow');
     setActiveStage('match');
     setMatchTimestamp(formatNowTime());
-    pushToast({
-      type: 'info',
-      title: 'Match check completed',
-      message: `Evaluated ${evaluation.totals.totalChecks} deterministic checks: ${evaluation.totals.passed} PASS, ${evaluation.totals.blockers} BLOCKER, ${evaluation.totals.unknowns} UNKNOWN.`,
-      duration: 3800,
-    });
+
+    try {
+      await Promise.all(
+        selectedRobotIds.map((robotId) =>
+          createPendingAssessment(activeFacility.id, robotId, {
+            source: 'phase3_ui_match_trigger',
+            frontend_demo_snapshot: {
+              passed: evaluation.byRobot[robotId]?.counts?.passed ?? 0,
+              blockers: evaluation.byRobot[robotId]?.counts?.blockers ?? 0,
+              unknowns: evaluation.byRobot[robotId]?.counts?.unknowns ?? 0,
+            },
+          })
+        )
+      );
+      pushToast({
+        type: 'info',
+        title: 'Match preview updated & queued',
+        message: `Logged ${selectedRobotIds.length} pending assessment record(s) in SQLite.`,
+        duration: 3800,
+      });
+    } catch (err) {
+      pushToast({
+        type: 'warning',
+        title: 'Assessment record not saved',
+        message: err?.message || 'Frontend demo calculation displayed, but backend history log failed.',
+        duration: 4200,
+      });
+    }
   };
 
   const buildReportPayload = () => ({
     application: 'Robot Deployment Readiness & Spatial Compatibility',
-    phase: 'Phase 1 Frontend Demonstration',
+    phase: 'Spatial Intelligence Core (Upload + Canvas + Calibration + AI + Verification)',
     generatedAt: new Date().toISOString(),
-    disclaimer: 'Simulated frontend demonstration calculations. Not a formal safety certification.',
-    facility: {
-      id: activeFacility.id,
-      assessmentId: activeFacility.assessmentId,
-      name: activeFacility.name,
-      subtitle: activeFacility.subtitle,
-      floorLabel: activeFacility.floorLabel,
-      areaSqm: activeFacility.areaSqm,
-      owner: activeFacility.owner,
-    },
+    facility: activeFacility
+      ? {
+          id: activeFacility.id,
+          assessmentId: activeFacility.assessmentId,
+          name: activeFacility.name,
+          subtitle: activeFacility.subtitle,
+          floorLabel: activeFacility.floorLabel,
+          areaSqm: activeFacility.areaSqm,
+          owner: activeFacility.owner,
+          calibration: activeFacility.calibration,
+        }
+      : null,
     selectedRobots: selectedRobots.map((r) => ({
       id: r.id,
       name: r.name,
@@ -429,26 +791,16 @@ export default function App() {
 
   const handleCopyJson = async () => {
     try {
-      const json = JSON.stringify(buildReportPayload(), null, 2);
-      await navigator.clipboard.writeText(json);
-      pushToast({
-        type: 'success',
-        title: 'JSON copied',
-        message: 'Assessment report JSON copied to clipboard.',
-        duration: 2800,
-      });
+      await navigator.clipboard.writeText(JSON.stringify(buildReportPayload(), null, 2));
+      pushToast({ type: 'success', title: 'JSON copied', message: 'Assessment report JSON copied.', duration: 2800 });
     } catch {
-      pushToast({
-        type: 'error',
-        title: 'Clipboard unavailable',
-        message: 'Use Export Report to download the JSON file instead.',
-      });
+      pushToast({ type: 'error', title: 'Clipboard unavailable', message: 'Use Export Report instead.' });
     }
   };
 
   const handleExportReport = () => {
-    const payload = buildReportPayload();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    if (!activeFacility) return;
+    const blob = new Blob([JSON.stringify(buildReportPayload(), null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -457,69 +809,85 @@ export default function App() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    pushToast({
-      type: 'success',
-      title: 'Report exported',
-      message: `Downloaded ${activeFacility.id}-readiness-report.json`,
-      duration: 3200,
-    });
+    pushToast({ type: 'success', title: 'Report exported', message: `Downloaded ${activeFacility.id}-readiness-report.json`, duration: 3200 });
   };
 
-  const handleConfirmReset = () => {
-    const fresh = createInitialFacilities();
-    setFacilities(fresh);
-    setActiveFacilityId('hospital-wing-b');
-    setSelectedRobotIds(DEFAULT_SELECTED_ROBOTS);
-    setSelectedFeatureId('f-d2');
+  const handleConfirmReset = async () => {
+    setResetModalOpen(false);
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setToolMode('select');
     setShowRoutes(true);
     setShowLabels(true);
-    handleClearUpload();
-    setWorkspaceView('workflow');
-    setActiveStage('verify');
-    setAnalyzedMap({ 'hospital-wing-b': true, 'warehouse-zone-a': true });
-    setResetModalOpen(false);
-    pushToast({
-      type: 'info',
-      title: 'Workspace reset',
-      message: 'Restored initial Phase 1 demonstration datasets.',
-      duration: 3000,
-    });
+    await loadWorkspaceData({ preserveSelection: true });
+    pushToast({ type: 'info', title: 'Synced from database', message: 'View re-hydrated from SQLite.', duration: 3000 });
   };
 
-  const handleCreateAssessment = ({ name, subtitle, template, owner }) => {
-    const base = createInitialFacilities()[template];
-    const newId = `custom-${Date.now()}`;
-    const newFacility = {
-      ...base,
-      id: newId,
-      name,
-      subtitle: subtitle || 'Pilot Assessment',
-      owner: owner || 'Operations Team',
-      assessmentId: `ASM-2026-${Math.floor(100 + Math.random() * 899)}`,
-      features: base.features.map((f) => ({
-        ...f,
-        properties: Object.fromEntries(
-          Object.entries(f.properties).map(([k, v]) => [k, { ...v, humanVerified: false }])
-        ),
-      })),
-    };
-    setFacilities((prev) => ({ ...prev, [newId]: newFacility }));
-    setActiveFacilityId(newId);
-    setSelectedFeatureId(newFacility.features[0]?.id || null);
-    setWorkspaceView('workflow');
-    setActiveStage('capture');
-    setAnalyzedMap((prev) => ({ ...prev, [newId]: false }));
-    markSaving();
-    pushToast({
-      type: 'success',
-      title: 'Assessment created',
-      message: `${name} initialized from template with all features awaiting verification.`,
-      duration: 3600,
-    });
+  const handleCreateAssessment = async ({ name, subtitle, template, owner }) => {
+    setSaveStatus('saving');
+    try {
+      const created = await createProject({
+        name,
+        subtitle: subtitle || 'Pilot Assessment',
+        facility_type: template === 'warehouse-zone-a' ? 'Industrial Distribution Center' : 'Commercial Facility',
+        description: `Created from ${template} architectural template.`,
+        floor_label: 'Primary Floor',
+        area_sqm: template === 'warehouse-zone-a' ? 1120 : 640,
+        owner: owner || 'Operations Team',
+        blueprint_template: template,
+      });
+
+      setFacilities((prev) => ({ ...prev, [created.id]: created }));
+      setActiveFacilityId(created.id);
+      setSelectedFeatureId(null);
+      setWorkspaceView('workflow');
+      setActiveStage('capture');
+      setAnalyzedMap((prev) => ({ ...prev, [created.id]: false }));
+      setSaveStatus('saved');
+      pushToast({ type: 'success', title: 'Project created', message: `${created.name} saved to SQLite.`, duration: 3600 });
+    } catch (err) {
+      setSaveStatus('error');
+      pushToast({ type: 'error', title: 'Project creation failed', message: err?.message || 'Could not create project.', duration: 4500 });
+    }
   };
+
+  if (loading) {
+    return (
+      <div className="h-screen w-screen flex flex-col items-center justify-center bg-[#F8FAFC] text-[#0F172A] p-6">
+        <div className="w-12 h-12 rounded-2xl bg-[#0F172A] flex items-center justify-center mb-4 shadow-sm">
+          <Loader2 className="w-6 h-6 text-[#60A5FA] animate-spin" />
+        </div>
+        <h1 className="text-[16px] font-semibold">Connecting to Backend Database…</h1>
+        <p className="text-[13px] text-[#64748B] mt-1">
+          Loading persistent projects, floor plans, calibration, and robot profiles.
+        </p>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="h-screen w-screen flex flex-col items-center justify-center bg-[#F8FAFC] text-[#0F172A] p-6">
+        <div className="max-w-md w-full rounded-2xl bg-white border border-[#FECACA] shadow-panel p-6 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] flex items-center justify-center mx-auto">
+            <ServerOff className="w-6 h-6 text-[#EF4444]" />
+          </div>
+          <div>
+            <h1 className="text-[17px] font-semibold text-[#0F172A]">Backend API Unavailable</h1>
+            <p className="text-[13px] text-[#64748B] mt-1.5 leading-relaxed">{loadError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadWorkspaceData({ preserveSelection: false })}
+            className="inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[13px] font-semibold transition-colors shadow-xs"
+          >
+            <RefreshCw className="w-4 h-4" />
+            Retry Connection
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const canvasProps = {
     toolMode,
@@ -532,20 +900,22 @@ export default function App() {
     onToggleRoutes: () => setShowRoutes((v) => !v),
     showLabels,
     onToggleLabels: () => setShowLabels((v) => !v),
+    onSaveCalibration: handleSaveCalibration,
+    onClearCalibration: handleClearCalibration,
   };
 
   const showInspector =
+    Boolean(activeFacility) &&
     workspaceView === 'workflow' &&
     (activeStage === 'analyze' || activeStage === 'verify' || activeStage === 'match');
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#F8FAFC] text-[#0F172A]">
-      {/* Top Global Header */}
       <Header
         activeStage={activeStage}
         onSelectStage={handleSelectStage}
-        projectName={activeFacility.name}
-        projectSubtitle={activeFacility.subtitle}
+        projectName={activeFacility?.name || 'No Project Selected'}
+        projectSubtitle={activeFacility?.subtitle || (apiHealth?.database_connected ? 'DB Ready' : '')}
         saveStatus={saveStatus}
         onExportReport={handleExportReport}
         onReset={() => setResetModalOpen(true)}
@@ -555,21 +925,18 @@ export default function App() {
         workspaceView={workspaceView}
       />
 
-      {/* Mobile Stage Stepper */}
       <MobileWorkflowStrip
         activeStage={activeStage}
         onSelectStage={handleSelectStage}
         workspaceView={workspaceView}
       />
 
-      {/* 3-Column Desktop Workspace */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* Left Sidebar — 260px */}
         <Sidebar
           facilities={facilities}
           activeFacilityId={activeFacilityId}
           onSelectFacility={(id) => handleSelectFacility(id)}
-          robots={ROBOT_PROFILES}
+          robots={robots}
           selectedRobotIds={selectedRobotIds}
           onToggleRobot={handleToggleRobot}
           onRunMatchCheck={handleRunMatchCheck}
@@ -580,12 +947,11 @@ export default function App() {
           onCloseMobile={() => setMobileMenuOpen(false)}
         />
 
-        {/* Center Main Workspace */}
         <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col">
           {workspaceView === 'overview' && (
             <OverviewView
               facilities={facilities}
-              robots={ROBOT_PROFILES}
+              robots={robots}
               selectedRobotIds={selectedRobotIds}
               activeFacilityId={activeFacilityId}
               onOpenFacility={handleSelectFacility}
@@ -598,6 +964,7 @@ export default function App() {
               facilities={facilities}
               activeFacilityId={activeFacilityId}
               onOpenFacility={handleSelectFacility}
+              onDeleteFacility={(fac) => setPendingDeleteProject(fac)}
             />
           )}
 
@@ -605,20 +972,21 @@ export default function App() {
             <NewAssessmentView onCreateFromTemplate={handleCreateAssessment} />
           )}
 
-          {workspaceView === 'workflow' && activeStage === 'capture' && (
+          {workspaceView === 'workflow' && activeFacility && activeStage === 'capture' && (
             <CaptureScreen
               facilities={facilities}
               activeFacility={activeFacility}
               onSelectFacility={handleSelectFacility}
               onUpdateFacilityMeta={handleUpdateFacilityMeta}
               onUploadFile={handleUploadFile}
-              uploadedFilePreview={uploadedFilePreview}
-              onClearUpload={handleClearUpload}
+              onRequestRemoveFloorPlan={() => setPendingDeleteFloorPlan(true)}
+              uploadState={uploadState}
+              onRetryUpload={handleRetryUpload}
               onContinueToAnalyze={() => handleSelectStage('analyze')}
             />
           )}
 
-          {workspaceView === 'workflow' && activeStage === 'analyze' && (
+          {workspaceView === 'workflow' && activeFacility && activeStage === 'analyze' && (
             <AnalyzeScreen
               facility={activeFacility}
               evaluationByFeature={evaluation.byFeature}
@@ -632,11 +1000,10 @@ export default function App() {
               hasRunAnalysis={Boolean(analyzedMap[activeFacilityId])}
               onRunAnalysis={handleRunAnalysis}
               onContinueToVerify={() => handleSelectStage('verify')}
-              customImageUrl={uploadedFilePreview?.url || null}
             />
           )}
 
-          {workspaceView === 'workflow' && activeStage === 'verify' && (
+          {workspaceView === 'workflow' && activeFacility && activeStage === 'verify' && (
             <VerifyScreen
               facility={activeFacility}
               evaluationByFeature={evaluation.byFeature}
@@ -646,14 +1013,13 @@ export default function App() {
               canvasProps={canvasProps}
               onApplyDemoVerifiedPreset={handleApplyDemoVerifiedPreset}
               onContinueToMatch={() => handleSelectStage('match')}
-              customImageUrl={uploadedFilePreview?.url || null}
             />
           )}
 
-          {workspaceView === 'workflow' && activeStage === 'match' && (
+          {workspaceView === 'workflow' && activeFacility && activeStage === 'match' && (
             <MatchScreen
               facility={activeFacility}
-              robots={ROBOT_PROFILES}
+              robots={robots}
               selectedRobotIds={selectedRobotIds}
               onToggleRobot={handleToggleRobot}
               evaluation={evaluation}
@@ -664,14 +1030,13 @@ export default function App() {
               onRunMatchCheck={handleRunMatchCheck}
               matchTimestamp={matchTimestamp}
               onContinueToReport={() => handleSelectStage('report')}
-              customImageUrl={uploadedFilePreview?.url || null}
             />
           )}
 
-          {workspaceView === 'workflow' && activeStage === 'report' && (
+          {workspaceView === 'workflow' && activeFacility && activeStage === 'report' && (
             <ReportScreen
               facility={activeFacility}
-              robots={ROBOT_PROFILES}
+              robots={robots}
               selectedRobotIds={selectedRobotIds}
               evaluation={evaluation}
               onPrint={() => window.print()}
@@ -686,7 +1051,6 @@ export default function App() {
           )}
         </main>
 
-        {/* Right Contextual Inspector — 340px */}
         {showInspector && (
           <Inspector
             feature={selectedFeature}
@@ -700,28 +1064,46 @@ export default function App() {
         )}
       </div>
 
-      {/* Confirmation Modals */}
       <ConfirmModal
         open={resetModalOpen}
-        title="Reset demonstration workspace?"
-        description="This restores both sample facilities, robot selections, and verification states back to the default Phase 1 demonstration snapshot. Unsaved edits will be cleared."
-        confirmLabel="Reset Workspace"
-        variant="danger"
+        title="Re-sync view from database?"
+        description="This resets zoom, pan, and reloads all saved projects, floor plans, calibration, and robot profiles from SQLite."
+        confirmLabel="Re-sync Workspace"
+        variant="primary"
         onConfirm={handleConfirmReset}
         onCancel={() => setResetModalOpen(false)}
       />
 
       <ConfirmModal
+        open={pendingDeleteFloorPlan}
+        title="Remove uploaded floor plan?"
+        description="This permanently deletes the stored image from the server and restores the architectural sample template background."
+        confirmLabel="Remove Floor Plan"
+        variant="danger"
+        onConfirm={handleConfirmRemoveFloorPlan}
+        onCancel={() => setPendingDeleteFloorPlan(false)}
+      />
+
+      <ConfirmModal
         open={Boolean(pendingDeleteFeature)}
         title={`Delete ${pendingDeleteFeature?.name || 'feature'}?`}
-        description="Removing this marker deletes it from the architectural floor plan and immediately recalculates robot compatibility and report findings."
+        description="Removing this spatial feature permanently deletes it from SQLite and updates compatibility checks."
         confirmLabel="Delete Feature"
         variant="danger"
         onConfirm={handleConfirmDeleteFeature}
         onCancel={() => setPendingDeleteFeature(null)}
       />
 
-      {/* Toast Notifications */}
+      <ConfirmModal
+        open={Boolean(pendingDeleteProject)}
+        title={`Delete project "${pendingDeleteProject?.name || ''}"?`}
+        description="This permanently deletes the project, all stored floor-plan images, spatial features, and assessment records from SQLite."
+        confirmLabel="Delete Project"
+        variant="danger"
+        onConfirm={handleConfirmDeleteProject}
+        onCancel={() => setPendingDeleteProject(null)}
+      />
+
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );

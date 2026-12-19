@@ -12,6 +12,7 @@ export const FEATURE_TYPES = {
   wifi: { label: 'Wi-Fi Zone', short: 'Wi-Fi', color: '#0D9488' },
   obstacle: { label: 'Obstacle', short: 'Obstacle', color: '#DC2626' },
   intersection: { label: 'Intersection', short: 'Node', color: '#475569' },
+  destination: { label: 'Destination', short: 'Dest', color: '#059669' },
 };
 
 export function createInitialFacilities() {

@@ -70,7 +70,7 @@ export function Header({
               Robot Deployment Readiness
             </span>
             <span className="text-[10.5px] font-medium text-[#64748B] leading-tight truncate">
-              Spatial Compatibility · Phase 1
+              Spatial Compatibility · Phase 2
             </span>
           </div>
         </button>
@@ -142,19 +142,33 @@ export function Header({
       <div className="flex items-center gap-2 shrink-0">
         {/* Save Status Indicator */}
         <div
-          className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F8FAFC] border border-[#E2E8F0] text-[11px] font-medium text-[#64748B]"
-          title="All edits persist in local browser session (Phase 1 frontend state)"
+          className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium ${
+            saveStatus === 'error'
+              ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+              : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#64748B]'
+          }`}
+          title={
+            saveStatus === 'error'
+              ? 'Last change could not be saved to the backend database'
+              : 'Connected to FastAPI + SQLite persistent backend'
+          }
         >
           {saveStatus === 'saving' ? (
             <>
               <Loader2 className="w-3 h-3 animate-spin text-[#2563EB]" />
               <span>Saving…</span>
             </>
+          ) : saveStatus === 'error' ? (
+            <>
+              <span className="w-2 h-2 rounded-full bg-[#EF4444]" />
+              <span className="hidden xl:inline">Save failed</span>
+              <span className="xl:hidden">Error</span>
+            </>
           ) : (
             <>
               <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981]" />
-              <span className="hidden xl:inline">Saved locally</span>
-              <span className="xl:hidden">Saved</span>
+              <span className="hidden xl:inline">DB Synced</span>
+              <span className="xl:hidden">Synced</span>
             </>
           )}
         </div>

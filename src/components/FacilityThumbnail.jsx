@@ -1,11 +1,50 @@
 import React from 'react';
+import { getFeatureCanvasCoords } from '../utils/coordinates';
 
 /**
- * Crisp mini architectural SVG thumbnail used on Capture cards & Projects view.
+ * Crisp mini architectural SVG thumbnail used on Capture cards, Overview, and Report.
+ * Supports BOTH persisted uploaded raster images AND sample architectural SVG templates
+ * using identical normalized feature coordinate alignment.
  */
 export function FacilityThumbnail({ facility, className = '' }) {
   if (!facility) return null;
   const { width, height } = facility.viewBox;
+  const uploadedUrl = facility.floorPlan?.imageUrl;
+
+  if (uploadedUrl) {
+    return (
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className={`w-full h-full bg-[#F8FAFC] ${className}`}
+        role="img"
+        aria-label={`${facility.name} uploaded floor plan preview`}
+      >
+        <image
+          href={uploadedUrl}
+          x="0"
+          y="0"
+          width={width}
+          height={height}
+          preserveAspectRatio="xMidYMid meet"
+        />
+        {facility.features.map((f) => {
+          const { x, y } = getFeatureCanvasCoords(f, facility.viewBox);
+          const r = Math.max(10, Math.min(width, height) * 0.022);
+          return (
+            <circle
+              key={f.id}
+              cx={x}
+              cy={y}
+              r={r}
+              fill="#FFFFFF"
+              stroke="#2563EB"
+              strokeWidth={Math.max(2.5, r * 0.35)}
+            />
+          );
+        })}
+      </svg>
+    );
+  }
 
   return (
     <svg
@@ -85,9 +124,12 @@ export function FacilityThumbnail({ facility, className = '' }) {
       )}
 
       {/* Feature pins */}
-      {facility.features.map((f) => (
-        <circle key={f.id} cx={f.x} cy={f.y} r="14" fill="#FFFFFF" stroke="#0F172A" strokeWidth="5" />
-      ))}
+      {facility.features.map((f) => {
+        const { x, y } = getFeatureCanvasCoords(f, facility.viewBox);
+        return (
+          <circle key={f.id} cx={x} cy={y} r="14" fill="#FFFFFF" stroke="#0F172A" strokeWidth="5" />
+        );
+      })}
     </svg>
   );
 }

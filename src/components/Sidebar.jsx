@@ -191,7 +191,7 @@ export function Sidebar({
 
         <div className="flex items-center justify-center gap-1.5 text-[10.5px] text-[#64748B]">
           <Info className="w-3 h-3 text-[#94A3B8] shrink-0" />
-          <span>Demo rules · No backend connected</span>
+          <span>SQLite API connected · Demo rules</span>
         </div>
       </div>
     </div>

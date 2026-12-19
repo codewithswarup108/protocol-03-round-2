@@ -9,11 +9,22 @@ import {
   Ruler,
   Layers,
   Info,
-  X,
+  Trash2,
+  RefreshCw,
+  AlertCircle,
+  Loader2,
+  AlertTriangle,
 } from 'lucide-react';
 import { FacilityThumbnail } from '../FacilityThumbnail';
+import { MAX_UPLOAD_SIZE_MB } from '../../services/floorPlanService';
 
-const SUPPORTED_FORMATS = ['PNG', 'JPG / JPEG', 'SVG', 'PDF (rasterized)', 'DXF / CAD'];
+const SUPPORTED_FORMATS = ['PNG', 'JPG / JPEG'];
+
+function formatBytes(bytes) {
+  if (!bytes) return '0 KB';
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 export function CaptureScreen({
   facilities,
@@ -21,17 +32,22 @@ export function CaptureScreen({
   onSelectFacility,
   onUpdateFacilityMeta,
   onUploadFile,
-  uploadedFilePreview,
-  onClearUpload,
+  onRequestRemoveFloorPlan,
+  uploadState, // { status: 'idle'|'uploading'|'error'|'success', progress: 0..100, error: string|null, lastFile: File|null }
+  onRetryUpload,
   onContinueToAnalyze,
 }) {
   const fileInputRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
 
+  const floorPlan = activeFacility.floorPlan;
+  const calibration = activeFacility.calibration;
+
   const handleFiles = (files) => {
     const file = files?.[0];
     if (!file) return;
     onUploadFile(file);
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   return (
@@ -49,7 +65,7 @@ export function CaptureScreen({
               Assess Buildings. Match Robots. Enable Deployment.
             </h1>
             <p className="mt-1 text-[13.5px] text-[#64748B] max-w-2xl">
-              Upload a facility floor plan or choose a sample blueprint to begin spatial compatibility assessment.
+              Upload a persistent facility floor plan (PNG/JPG/JPEG) or select a sample architectural blueprint to begin.
             </p>
           </div>
 
@@ -63,7 +79,7 @@ export function CaptureScreen({
           </button>
         </div>
 
-        {/* Upload Dropzone */}
+        {/* Real Persistent Upload Dropzone */}
         <section
           onDragOver={(e) => {
             e.preventDefault();
@@ -78,70 +94,151 @@ export function CaptureScreen({
           className={`relative rounded-2xl border-2 border-dashed transition-all duration-150 bg-white p-6 sm:p-8 ${
             isDragging
               ? 'border-[#2563EB] bg-[#EFF6FF]/60 shadow-[0_0_0_4px_rgba(37,99,235,0.08)]'
-              : 'border-[#CBD5E1] hover:border-[#94A3B8]'
+              : uploadState?.status === 'error'
+                ? 'border-[#FECACA] bg-[#FEF2F2]/25'
+                : 'border-[#CBD5E1] hover:border-[#94A3B8]'
           }`}
         >
           <input
             ref={fileInputRef}
             type="file"
-            accept=".png,.jpg,.jpeg,.svg,.pdf,.dxf"
+            accept=".png,.jpg,.jpeg,image/png,image/jpeg"
             className="hidden"
             onChange={(e) => handleFiles(e.target.files)}
           />
 
-          {uploadedFilePreview ? (
-            <div className="flex flex-col sm:flex-row items-center gap-5">
-              <div className="w-full sm:w-44 h-28 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-center overflow-hidden shrink-0">
-                {uploadedFilePreview.url ? (
-                  <img
-                    src={uploadedFilePreview.url}
-                    alt={uploadedFilePreview.name}
-                    className="w-full h-full object-contain p-2"
-                  />
-                ) : (
-                  <FileImage className="w-9 h-9 text-[#2563EB]" />
-                )}
+          {/* Uploading State */}
+          {uploadState?.status === 'uploading' && (
+            <div className="max-w-md mx-auto text-center space-y-3 py-2">
+              <div className="w-12 h-12 rounded-2xl bg-[#EFF6FF] border border-[#BFDBFE] flex items-center justify-center mx-auto">
+                <Loader2 className="w-6 h-6 text-[#2563EB] animate-spin" />
               </div>
-              <div className="flex-1 min-w-0 text-center sm:text-left">
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#059669] bg-[#ECFDF5] border border-[#A7F3D0] px-2 py-0.5 rounded-full mb-1.5">
-                  <CheckCircle2 className="w-3 h-3" />
-                  Ready for analysis overlay
-                </div>
-                <p className="text-[14px] font-semibold text-[#0F172A] truncate">
-                  {uploadedFilePreview.name}
+              <div>
+                <p className="text-[14px] font-semibold text-[#0F172A]">
+                  Uploading &amp; validating floor plan…
                 </p>
                 <p className="font-mono-tech text-[11.5px] text-[#64748B] mt-0.5">
-                  {uploadedFilePreview.sizeLabel} · Loaded locally in browser session
+                  {uploadState.progress}% complete
                 </p>
               </div>
+              <div className="h-2 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
+                <div
+                  className="h-full bg-[#2563EB] transition-all duration-150"
+                  style={{ width: `${uploadState.progress}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Error State with Retry */}
+          {uploadState?.status !== 'uploading' && uploadState?.status === 'error' && (
+            <div className="mb-4 rounded-xl bg-[#FEF2F2] border border-[#FECACA] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-[12.5px] font-semibold text-[#991B1B]">Floor-plan upload failed</p>
+                  <p className="text-[12px] text-[#7F1D1D] mt-0.5">{uploadState.error}</p>
+                </div>
+              </div>
+              {uploadState.lastFile && (
+                <button
+                  type="button"
+                  onClick={onRetryUpload}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#FECACA] text-[#DC2626] hover:bg-[#FEE2E2] text-[12px] font-semibold shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Persisted Floor-Plan Image Preview */}
+          {uploadState?.status !== 'uploading' && floorPlan ? (
+            <div className="flex flex-col sm:flex-row items-center gap-5">
+              <div className="w-full sm:w-52 h-32 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-center overflow-hidden shrink-0">
+                <img
+                  src={floorPlan.imageUrl}
+                  alt={floorPlan.originalFilename}
+                  className="w-full h-full object-contain p-1.5"
+                />
+              </div>
+
+              <div className="flex-1 min-w-0 text-center sm:text-left space-y-1.5">
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#059669] bg-[#ECFDF5] border border-[#A7F3D0] px-2 py-0.5 rounded-full">
+                    <CheckCircle2 className="w-3 h-3" />
+                    Persisted on backend
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full border ${
+                      calibration?.isCalibrated
+                        ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+                        : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                    }`}
+                  >
+                    {calibration?.isCalibrated ? (
+                      <>
+                        <Ruler className="w-3 h-3" />
+                        CALIBRATED · 1px ≈ {calibration.cmPerPx} cm
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle className="w-3 h-3" />
+                        UNCALIBRATED
+                      </>
+                    )}
+                  </span>
+                </div>
+
+                <p className="text-[14.5px] font-semibold text-[#0F172A] truncate">
+                  {floorPlan.originalFilename}
+                </p>
+
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-3 gap-y-1 font-mono-tech text-[11px] text-[#64748B]">
+                  <span>{floorPlan.imageWidth} × {floorPlan.imageHeight} px</span>
+                  <span>·</span>
+                  <span>{formatBytes(floorPlan.fileSizeBytes)}</span>
+                  <span>·</span>
+                  <span>{floorPlan.mimeType}</span>
+                </div>
+
+                <p className="text-[11px] text-[#64748B]">
+                  Stored securely for <strong>{activeFacility.name}</strong> and persists across refreshes &amp; restarts.
+                </p>
+              </div>
+
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-lg text-[12px] font-medium text-[#475569] bg-[#F8FAFC] border border-[#E2E8F0] hover:bg-[#F1F5F9]"
+                  className="px-3 py-1.5 rounded-lg text-[12px] font-medium text-[#0F172A] bg-[#F8FAFC] border border-[#CBD5E1] hover:bg-[#F1F5F9]"
                 >
                   Replace
                 </button>
                 <button
                   type="button"
-                  onClick={onClearUpload}
-                  className="p-1.5 rounded-lg text-[#64748B] hover:text-[#EF4444] hover:bg-[#FEF2F2] border border-[#E2E8F0]"
-                  aria-label="Remove uploaded file"
+                  onClick={onRequestRemoveFloorPlan}
+                  className="p-1.5 rounded-lg text-[#DC2626] hover:bg-[#FEF2F2] border border-[#FECACA]"
+                  aria-label="Remove uploaded floor plan"
+                  title="Remove uploaded floor plan"
                 >
-                  <X className="w-4 h-4" />
+                  <Trash2 className="w-4 h-4" />
                 </button>
               </div>
             </div>
-          ) : (
+          ) : uploadState?.status !== 'uploading' ? (
+            /* Empty Upload State */
             <div className="flex flex-col items-center text-center">
               <div className="w-12 h-12 rounded-2xl bg-[#EFF6FF] border border-[#BFDBFE] flex items-center justify-center mb-3">
                 <UploadCloud className="w-6 h-6 text-[#2563EB]" strokeWidth={1.8} />
               </div>
               <h2 className="text-[15px] font-semibold text-[#0F172A]">
-                Drag and drop a floor plan or room scan
+                Drag and drop a floor plan image
               </h2>
               <p className="mt-1 text-[12.5px] text-[#64748B] max-w-md">
-                Your file stays local in this Phase 1 frontend demo. Uploaded images overlay onto the interactive CAD canvas.
+                Images are validated server-side, stored per project, and rendered inside the interactive coordinate canvas for{' '}
+                <strong className="text-[#0F172A]">{activeFacility.name}</strong>.
               </p>
 
               <button
@@ -162,19 +259,25 @@ export function CaptureScreen({
                     {fmt}
                   </span>
                 ))}
+                <span className="font-mono-tech text-[10.5px] px-2 py-0.5 rounded-md bg-[#F8FAFC] text-[#94A3B8] border border-[#E2E8F0]">
+                  Max {MAX_UPLOAD_SIZE_MB} MB
+                </span>
               </div>
+              <p className="mt-2 text-[10.5px] text-[#94A3B8]">
+                SVG files are rejected for security until server-side sanitization is enabled.
+              </p>
             </div>
-          )}
+          ) : null}
         </section>
 
-        {/* Sample Facilities Grid */}
+        {/* Sample & Persistent Facilities Grid */}
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[#475569]">
-              Sample Facilities
+              Facilities
             </h2>
             <span className="text-[11.5px] text-[#64748B]">
-              Select a pre-built architectural blueprint
+              Sample blueprints require no upload · Switch freely
             </span>
           </div>
 
@@ -193,10 +296,14 @@ export function CaptureScreen({
                       : 'border-[#E2E8F0] hover:border-[#CBD5E1] shadow-card'
                   }`}
                 >
-                  {/* Thumbnail preview */}
                   <div className="relative h-44 border-b border-[#E2E8F0] bg-[#F8FAFC] overflow-hidden p-2">
                     <FacilityThumbnail facility={fac} className="rounded-lg border border-[#E2E8F0]/80" />
-                    <div className="absolute top-3.5 right-3.5">
+                    <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5">
+                      {fac.floorPlan && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#0F172A]/85 text-white text-[10px] font-semibold">
+                          Uploaded
+                        </span>
+                      )}
                       {isActive ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#2563EB] text-white text-[11px] font-semibold shadow-sm">
                           <CheckCircle2 className="w-3 h-3" />
@@ -210,7 +317,6 @@ export function CaptureScreen({
                     </div>
                   </div>
 
-                  {/* Card metadata */}
                   <div className="p-4">
                     <div className="flex items-start gap-3">
                       <div
@@ -258,7 +364,7 @@ export function CaptureScreen({
             <div>
               <h2 className="text-[14px] font-semibold text-[#0F172A]">Project Information</h2>
               <p className="text-[12px] text-[#64748B]">
-                Contextual metadata attached to the readiness assessment and exported report.
+                Persisted metadata attached to this facility assessment and exported report.
               </p>
             </div>
             <span className="font-mono-tech text-[11px] font-medium px-2 py-1 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569]">
@@ -320,7 +426,7 @@ export function CaptureScreen({
             <div className="flex items-center gap-2 text-[11.5px] text-[#64748B]">
               <Info className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
               <span>
-                Phase 1 UI/UX demonstration — no backend upload, database, or live AI vision calls occur.
+                Phase 3 persistent capture active. AI-assisted extraction arrives in Phase 4.
               </span>
             </div>
 
