@@ -38,6 +38,12 @@ export function saveNavigationGraph(projectId, graph) {
   });
 }
 
+export function requestNavigationScene(projectId, robotId, wifiScenario = 'project') {
+  return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/simulation/scene`, {
+    method: 'POST', body: JSON.stringify({ robot_id: robotId, wifi_scenario: wifiScenario }),
+  });
+}
+
 export async function getLatestBackendReport(projectId) {
   return apiRequest(`/api/projects/${encodeURIComponent(projectId)}/report`);
 }

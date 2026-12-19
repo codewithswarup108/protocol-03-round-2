@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Assessment, AssessmentStatus, RobotProfile
 from app.schemas import AssessmentCreate, AssessmentRead
-from app.services import assessment_service, decision_engine, project_service, robot_service, zone_service, simulation_planner, uploaded_navigation
+from app.services import assessment_service, decision_engine, project_service, robot_service, zone_service, simulation_planner, uploaded_navigation, navigation_scene
 
 router = APIRouter(prefix="/api/projects/{project_id}", tags=["Assessments & Evaluation"])
 
@@ -20,6 +20,20 @@ class SimulationRequest(BaseModel):
     wifi_scenario: Literal['project', 'available', 'unknown'] = 'project'
     start_id: str | None = None
     goal_id: str | None = None
+
+
+@router.post('/simulation/scene')
+def get_navigation_scene(project_id: str, payload: SimulationRequest, db: Session = Depends(get_db)):
+    project = project_service.get_project(db, project_id)
+    robot = robot_service.get_robot(db, payload.robot_id)
+    if not project or not robot:
+        raise HTTPException(404, 'Project or robot not found.')
+    zones = zone_service.list_zones_for_project(db, project_id)
+    if project.floor_plan:
+        return navigation_scene.uploaded_scene(project, zones, robot)
+    if project.id == 'hospital-wing-b':
+        return navigation_scene.demo_scene(zones, robot, payload.wifi_scenario)
+    raise HTTPException(422, 'Upload a floor plan or select Hospital Wing B.')
 
 
 @router.get('/navigation-graph')

@@ -24,6 +24,7 @@ import {
   normToCanvas,
 } from '../utils/coordinates';
 import { getStatusColorHex } from './StatusBadge';
+import { RobotMapPreview } from './RobotBlueprint';
 
 /**
  * Architectural SVG Floor Plan Canvas — Unified Coordinate Hero.
@@ -53,6 +54,7 @@ export function FloorPlanCanvas({
   onToggleLabels,
   isScanning = false,
   scanProgress = 0,
+  robotPreview = null,
 }) {
   const svgRef = useRef(null);
   const [dragging, setDragging] = useState(false);
@@ -128,6 +130,11 @@ export function FloorPlanCanvas({
   const handleSvgClick = (e) => {
     const pt = toNormalizedPoint(e.clientX, e.clientY);
     if (!pt) return;
+
+    if (robotPreview?.placing && toolMode === 'select') {
+      robotPreview.onPlace({x:pt.normX,y:pt.normY});
+      return;
+    }
 
     if (toolMode === 'add') {
       const defaultLabel = `${FEATURE_TYPES[addFeatureType]?.label || 'Feature'} ${facility.features.length + 1}`;
@@ -596,7 +603,7 @@ export function FloorPlanCanvas({
             <svg
               ref={svgRef}
               viewBox={`0 0 ${width} ${height}`}
-              className="w-full h-full block"
+              className={`w-full h-full block ${robotPreview?.placing && toolMode==='select' ? 'cursor-crosshair' : ''}`}
               onClick={handleSvgClick}
               role="img"
               aria-label={`Interactive architectural floor plan of ${facility.name}`}
@@ -931,6 +938,7 @@ export function FloorPlanCanvas({
                     className="cursor-pointer"
                     onClick={(e) => {
                       e.stopPropagation();
+                      if (robotPreview?.placing && toolMode==='select') { handleSvgClick(e); return; }
                       if (toolMode === 'add' || toolMode === 'calibrate') return;
                       onSelectFeature(feature.id);
                     }}
@@ -997,6 +1005,7 @@ export function FloorPlanCanvas({
                   </g>
                 );
               })}
+              {robotPreview && <RobotMapPreview robot={robotPreview.robot} pose={robotPreview.pose} viewBox={facility.viewBox} calibration={calibration}/>}
             </svg>
 
             {/* Simulated AI Analysis Scanning Overlay */}

@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { getNavigationGraph, requestSimulationPlan, saveNavigationGraph } from '../../services/assessmentService';
+import { getNavigationGraph, requestNavigationScene, requestSimulationPlan, saveNavigationGraph } from '../../services/assessmentService';
 import { createPlayback, initialPlaybackState, playbackAt, playbackReducer } from '../../utils/simulationPlayback';
+import { validatePlayback } from '../../utils/spatialNavigation';
 
 const btn = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40';
 const field = 'w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900';
 const emptyEdge = { start: '', end: '', width_cm: '', slope_deg: '', verified: false, wifi_zone_id: '', zone_ids: [] };
 const blankGraph = { nodes: [], edges: [], obstacles: [], obstacle_survey_verified: false };
 
-export function UploadedSimulationScreen({ facility, robots, initialRobotId, onBack }) {
+export function UploadedSimulationScreen({ facility, robots, initialRobotId, onRobotChange, onBack }) {
   const [graph, setGraph] = useState(blankGraph);
   const [mode, setMode] = useState('start');
   const [nodeId, setNodeId] = useState('');
@@ -104,7 +105,15 @@ export function UploadedSimulationScreen({ facility, robots, initialRobotId, onB
   };
   const run = async () => {
     setBusy(true); setMessage(''); setPlan(null); dispatch({ type: 'reset' });
-    try { setPlan(await requestSimulationPlan(facility.id, robotId, 'project', { start_id: start, goal_id: goal })); }
+    try {
+      const [result, scene] = await Promise.all([
+        requestSimulationPlan(facility.id, robotId, 'project', { start_id: start, goal_id: goal }),
+        requestNavigationScene(facility.id, robotId),
+      ]);
+      const check = validatePlayback(scene, result);
+      if (check.status !== 'VALID') throw new Error('Playback validation stopped · ' + check.reason);
+      setPlan(result);
+    }
     catch (e) { setMessage(e.message); } finally { setBusy(false); }
   };
   const name = (id) => graph.nodes.find((n) => n.id === id)?.label || 'Unknown node';
@@ -149,7 +158,7 @@ export function UploadedSimulationScreen({ facility, robots, initialRobotId, onB
           <div className="rounded-xl border bg-white p-4 space-y-3">
             <h2 className="font-semibold">Run route simulation</h2>
             <div className="grid gap-2 sm:grid-cols-3">
-              <label className="text-xs">Robot<select className={field} value={robotId || ''} onChange={(e) => { setRobotId(e.target.value); resetPlan(); }}>{robots.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+              <label className="text-xs">Robot<select className={field} value={robotId || ''} onChange={(e) => { setRobotId(e.target.value); onRobotChange(e.target.value); resetPlan(); }}>{robots.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
               <label className="text-xs">Start<select className={field} value={start} onChange={(e) => { setStart(e.target.value); resetPlan(); }}>{options}</select></label>
               <label className="text-xs">Destination<select className={field} value={goal} onChange={(e) => { setGoal(e.target.value); resetPlan(); }}>{options}</select></label>
             </div>

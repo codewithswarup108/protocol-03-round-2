@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ScanSearch,
   Sparkles,
@@ -7,10 +7,20 @@ import {
   CheckCircle2,
   Loader2,
   Layers,
+  Bot,
+  MapPin,
 } from 'lucide-react';
 import { FloorPlanCanvas } from '../FloorPlanCanvas';
 import { StatusBadge } from '../StatusBadge';
 import { FEATURE_TYPES } from '../../data/facilities';
+import { RobotBlueprint, RobotComponentDetails, robotDimensions } from '../RobotBlueprint';
+import { getFeatureCanvasCoords } from '../../utils/coordinates';
+
+function initialRobotPose(facility) {
+  const entrance=facility.features.find(f=>f.type==='entrance');
+  const point=entrance ? getFeatureCanvasCoords(entrance,facility.viewBox) : {x:facility.viewBox.width/2,y:facility.viewBox.height/2};
+  return {x:point.x/facility.viewBox.width,y:point.y/facility.viewBox.height,angle:0};
+}
 
 export function AnalyzeScreen({
   facility,
@@ -26,9 +36,22 @@ export function AnalyzeScreen({
   onRunAnalysis,
   onContinueToVerify,
   customImageUrl,
+  robots = [],
+  preferredRobotId,
 }) {
+  const [robotId,setRobotId]=useState(preferredRobotId || robots[0]?.id);
+  const [pose,setPose]=useState(()=>initialRobotPose(facility));
+  const [showRobot,setShowRobot]=useState(true);
+  const [placing,setPlacing]=useState(false);
+  const [details,setDetails]=useState(false);
+  const robot=robots.find(r=>r.id===robotId) || robots[0];
+  const dims=robotDimensions(robot);
+  useEffect(()=>{
+    setPose(initialRobotPose(facility)); setPlacing(false);
+  },[facility.id]); // Reset the preview when changing buildings.
+  const placeRobot=(point)=>{setPose(p=>({...p,...point}));setPlacing(false);};
   return (
-    <div className="flex flex-col h-full overflow-hidden">
+    <div className="flex h-full flex-col overflow-y-auto">
       {/* Compact Stage Header Strip */}
       <div className="bg-white border-b border-[#E2E8F0] px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
@@ -96,6 +119,37 @@ export function AnalyzeScreen({
         </div>
       )}
 
+      {robot && <section className="shrink-0 border-b border-blue-100 bg-[#F8FAFF] px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-3">
+          <RobotBlueprint robot={robot}/>
+          <div className="min-w-[175px] flex-1">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-blue-700"><Bot size={14}/> Robot profile preview</div>
+            <select aria-label="Preview robot profile" value={robot.id} onChange={e=>setRobotId(e.target.value)} className="mt-1 max-w-full rounded-lg border border-blue-200 bg-white px-2 py-1 text-sm font-semibold text-slate-900">
+              {robots.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+            <p className="mt-1 text-[11px] text-slate-600">{robot.category} · {dims ? `${dims.length} × ${dims.width} cm body` : 'Body size unknown'}</p>
+          </div>
+          <dl className="grid grid-cols-2 gap-x-5 gap-y-1 text-[11px] text-slate-700 sm:grid-cols-4">
+            {[['Operating clearance',`${robot.clearanceCm} cm`],['Max slope',`${robot.maxSlopeDeg}°`],['Payload',robot.payload],['Rated speed',robot.speed],
+              ['Turn radius',robot.turnRadiusCm != null ? `${robot.turnRadiusCm} cm` : 'Unknown'],['Connectivity',robot.wifiRequired?'Wi-Fi required':'Offline capable']].map(([k,v])=><div key={k}>
+              <dt className="text-slate-500">{k}</dt><dd className="font-semibold text-slate-900">{v || 'Unknown'}</dd>
+            </div>)}
+          </dl>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button type="button" aria-expanded={details} onClick={()=>setDetails(v=>!v)} className="rounded-lg border border-blue-200 bg-white px-2 py-1.5 font-semibold text-blue-700">
+              {details?'Hide components':'Component details'}
+            </button>
+            <label className="flex items-center gap-1 text-slate-700"><input type="checkbox" checked={showRobot} onChange={e=>{setShowRobot(e.target.checked);setPlacing(false);}}/> Map overlay</label>
+            <button type="button" disabled={!showRobot} onClick={()=>{setPlacing(v=>!v);canvasProps.onToolModeChange('select');}} className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 py-1.5 font-semibold text-blue-700 disabled:opacity-40">
+              <MapPin size={13}/> {placing?'Cancel placement':'Place on map'}
+            </button>
+            <label className="text-slate-600">Heading <input aria-label="Robot preview heading" type="number" min="0" max="359" value={pose.angle} onChange={e=>setPose(p=>({...p,angle:Math.max(0,Math.min(359,Number(e.target.value)||0))}))} className="w-14 rounded border border-slate-300 bg-white px-1 py-1"/>°</label>
+          </div>
+        </div>
+        {details && <RobotComponentDetails robot={robot}/>}
+        <p className="mt-1 text-[10.5px] text-slate-500">{placing ? 'Click a position on the floor plan to place the preview.' : facility.calibration?.isCalibrated ? 'Map overlay uses the saved scale. Placement is illustrative.' : 'Map is uncalibrated. Robot overlay is schematic and not to scale.'}</p>
+      </section>}
+
       {/* Main Floor Plan Canvas */}
       <div className="flex-1 min-h-[340px] relative">
         <FloorPlanCanvas
@@ -108,6 +162,7 @@ export function AnalyzeScreen({
           scanProgress={scanProgress}
           customImageUrl={customImageUrl}
           {...canvasProps}
+          robotPreview={showRobot && robot ? {robot,pose,placing,onPlace:placeRobot} : null}
         />
       </div>
 

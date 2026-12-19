@@ -158,3 +158,17 @@ python -m pytest app/tests -v
 npm run build
 node --test src/utils/simulationPlayback.test.js
 ```
+
+## Manual navigation workspace
+
+Open a facility's simulation workspace and select **Manual navigation**. Choose a robot, start and destination, then start a trial. Drag the robot or focus the map and use the arrow keys. Rotate with the handle, Q/E or the heading field. The workspace supports touch dragging, zoom, pan, undo, reset and JSON trial export.
+
+Hospital Wing B includes the D2 clearance conflict and a bypass. Choose CargoMax AMR and the simulated available Wi-Fi scenario to explore the bypass. Choose unverified Wi-Fi to demonstrate a route that cannot be completed with verified constraints.
+
+Uploaded plans require calibration, mapped connections with verified widths and slopes, linked feature and Wi-Fi verification where applicable, and a confirmed obstacle survey. Unmapped or unverified areas cannot be accepted as deployment-ready. Coordinates are shown in pixels when calibration is unavailable.
+
+The simulation uses SVG map coordinates, oriented operating envelopes for passage width and conservative swept bounds for obstacle collision. Turns use a conservative envelope. Speed comes from pointer timing and is simulated. The app has no physical robot or live sensor connection and does not certify safety.
+
+The manual workspace can display a recalculated route guide over verified connections. The orange measurement line joins the nearest points on the physical robot body and mapped obstacle. The distance panel also shows the operating envelope and center-to-obstacle distance. Measurements use the calibrated map scale.
+
+Run the navigation tests with `node --test src/utils/spatialNavigation.test.js src/utils/simulationPlayback.test.js`. Backend tests also check playback against the shared validator when Node.js is installed.

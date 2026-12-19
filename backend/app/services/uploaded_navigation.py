@@ -1,6 +1,6 @@
 """User-mapped navigation for calibrated uploaded floor plans."""
 from heapq import heappop, heappush
-from math import hypot
+from math import hypot, sqrt
 import re
 
 from fastapi import HTTPException
@@ -149,20 +149,45 @@ def plan_uploaded(project, zones, robot, start_id, goal_id):
         if status == "PASS":
             adjacency[edge.start].append((edge.end, length))
             adjacency[edge.end].append((edge.start, length))
-    queue = [(0, start_id, [start_id])]
+    # Arrival direction matters at junctions. A turn requires room for the
+    # conservative rotating operating envelope in an incident corridor.
+    turn_diameter = None
+    if radius_cm is not None:
+        length_cm = sqrt(max(0, (2 * radius_cm) ** 2 - robot.physical_width_cm ** 2))
+        turn_diameter = hypot(length_cm, max(robot.physical_width_cm, robot.required_clearance_cm))
+    edge_widths = {}
+    for e in graph.edges:
+        if any(r["id"] == e.id and r["status"] == "PASS" for r in results):
+            pair = frozenset((e.start, e.end))
+            edge_widths[pair] = max(edge_widths.get(pair, 0), e.width_cm or 0)
+    queue = [(0, "", start_id, [start_id])]
     seen = set()
     path = []
+    turn_rejected = False
     while queue:
-        distance, node, current = heappop(queue)
-        if node in seen:
+        distance, previous, node, current = heappop(queue)
+        if (previous, node) in seen:
             continue
-        seen.add(node)
+        seen.add((previous, node))
         if node == goal_id:
             path = current
             break
         for nxt, length in adjacency[node]:
-            if nxt not in seen:
-                heappush(queue, (distance+length, nxt, current+[nxt]))
+            if nxt == previous:
+                continue
+            if previous:
+                u = (nodes[node][0]-nodes[previous][0], nodes[node][1]-nodes[previous][1])
+                v = (nodes[nxt][0]-nodes[node][0], nodes[nxt][1]-nodes[node][1])
+                aligned = (u[0]*v[0]+u[1]*v[1]) / (hypot(*u)*hypot(*v)) > 1-1e-8
+                room = max(edge_widths.get(frozenset((previous, node))) or 0,
+                           edge_widths.get(frozenset((node, nxt))) or 0)
+                if not aligned and (turn_diameter is None or room + 1e-6 < turn_diameter):
+                    turn_rejected = True
+                    continue
+            if (node, nxt) not in seen:
+                heappush(queue, (distance+length, node, nxt, current+[nxt]))
+    if not path and turn_rejected:
+        global_issues.append("A junction lacks verified space for the robot's turning envelope.")
     actions = [{"kind": "move", "from": nodes[a], "to": nodes[b], "message": "Following a verified mapped connection."}
                for a, b in zip(path, path[1:])]
     actions.append({"kind": "arrived" if path else "no_route", "at": nodes[path[-1] if path else start_id]})

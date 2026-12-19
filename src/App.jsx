@@ -36,6 +36,7 @@ import { MatchScreen } from './components/screens/MatchScreen';
 import { ReportScreen } from './components/screens/ReportScreen';
 import { ConnectedSimulationScreen } from './components/screens/ConnectedSimulationScreen';
 import { OverviewView, ProjectsView, NewAssessmentView } from './components/screens/WorkspaceViews';
+import { LandingPage } from './components/landing/LandingPage';
 
 function formatNowTime() {
   const d = new Date();
@@ -43,6 +44,16 @@ function formatNowTime() {
 }
 
 export default function App() {
+  const [landing,setLanding]=useState(true);
+  return <>
+    <div hidden={landing} className="h-full">
+      <WorkspaceApp onShowLanding={()=>setLanding(true)}/>
+    </div>
+    {landing && <LandingPage onEnter={()=>setLanding(false)}/>}
+  </>;
+}
+
+function WorkspaceApp({ onShowLanding }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [apiHealth, setApiHealth] = useState(null);
@@ -932,6 +943,7 @@ export default function App() {
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#F8FAFC] text-[#0F172A]">
       <Header
+        onShowLanding={onShowLanding}
         activeStage={activeStage}
         onSelectStage={handleSelectStage}
         projectName={activeFacility?.name || 'No Project Selected'}
@@ -1018,6 +1030,8 @@ export default function App() {
           {workspaceView === 'workflow' && activeFacility && activeStage === 'analyze' && (
             <AnalyzeScreen
               facility={activeFacility}
+              robots={robots}
+              preferredRobotId={selectedRobotIds[0]}
               evaluationByFeature={evaluation.byFeature}
               selectedFeatureId={selectedFeatureId}
               onSelectFeature={handleSelectFeature}

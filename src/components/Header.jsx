@@ -40,6 +40,7 @@ export function Header({
   workspaceView = 'workflow',
   theme = 'light',
   onToggleTheme,
+  onShowLanding,
 }) {
   return (
     <header className="h-16 bg-white border-b border-[#E2E8F0] px-3 sm:px-4 lg:px-5 flex items-center justify-between gap-2 shrink-0 z-30">
@@ -56,9 +57,10 @@ export function Header({
 
         <button
           type="button"
-          onClick={() => onSelectStage('capture')}
+          onClick={() => onShowLanding ? onShowLanding() : onSelectStage('capture')}
           className="flex items-center gap-2.5 text-left group min-w-0"
-          title="Robot Deployment Readiness & Spatial Compatibility"
+          title="Robot Deployment Readiness — Home"
+          aria-label="Return to landing page"
         >
           {/* Original geometric spatial-robotics logo mark */}
           <div className="w-9 h-9 rounded-xl bg-[#0F172A] flex items-center justify-center shrink-0 shadow-xs relative overflow-hidden">

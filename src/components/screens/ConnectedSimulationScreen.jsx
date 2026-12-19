@@ -1,16 +1,36 @@
 import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ArrowLeft, Bot, CheckCircle2, Minus, Pause, Play, Plus, RotateCcw, StepForward } from 'lucide-react';
-import { requestSimulationPlan } from '../../services/assessmentService';
+import { requestNavigationScene, requestSimulationPlan } from '../../services/assessmentService';
 import { createPlayback, initialPlaybackState, playbackAt, playbackReducer } from '../../utils/simulationPlayback';
 import { UploadedSimulationScreen } from './UploadedSimulationScreen';
+import { ManualNavigationScreen } from './ManualNavigationScreen';
+import { validatePlayback } from '../../utils/spatialNavigation';
 
 const colors = { PASS: '#059669', BLOCKER: '#dc2626', UNKNOWN: '#d97706', 'N/A': '#64748b' };
 const button = 'rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 const line = (points) => points.map((p) => p.join(',')).join(' ');
 
 export function ConnectedSimulationScreen({ facility, robots, initialRobotId, onBack }) {
+  const [mode, setMode] = useState('autonomous');
+  const [wifi, setWifi] = useState(facility.floorPlan ? 'project' : 'available');
+  const [robotId, setRobotId] = useState(initialRobotId || robots.find((r) => r.id === 'cargomax-amr')?.id || robots[0]?.id);
+  return <div className="flex h-full min-h-0 flex-col bg-slate-50">
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-4 py-2">
+      <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Navigation mode</span>
+      {['manual','autonomous'].map((m) => <button key={m} type="button" onClick={() => setMode(m)}
+        className={`rounded-lg px-3 py-2 text-xs font-semibold ${mode === m ? 'bg-blue-700 text-white' : 'border border-slate-200 text-slate-700'}`}>
+        {m === 'manual' ? 'Manual navigation' : 'Autonomous navigation'}
+      </button>)}
+    </div>
+    <div className="min-h-0 flex-1">
+      {mode === 'manual' ? <ManualNavigationScreen facility={facility} robots={robots} robotId={robotId} onRobotChange={setRobotId} wifi={wifi} setWifi={setWifi} onBack={onBack} />
+        : <AutonomousSimulationScreen facility={facility} robots={robots} initialRobotId={robotId} onRobotChange={setRobotId} wifi={wifi} setWifi={setWifi} onBack={onBack} />}
+    </div>
+  </div>;
+}
+
+function AutonomousSimulationScreen({ facility, robots, initialRobotId, onRobotChange, wifi, setWifi, onBack }) {
   const [robotId, setRobotId] = useState(robots.find((r) => r.id === initialRobotId)?.id || robots.find((r) => r.id === 'cargomax-amr')?.id || robots[0]?.id);
-  const [wifi, setWifi] = useState('available');
   const [plan, setPlan] = useState(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -28,7 +48,9 @@ export function ConnectedSimulationScreen({ facility, robots, initialRobotId, on
     let live = true;
     setPlan(null); setError(''); dispatch({ type: 'reset' }); setZoom(1); setPan([0, 0]);
     if (supported && robotId) {
-      requestSimulationPlan(facility.id, robotId, wifi).then((result) => {
+      Promise.all([requestSimulationPlan(facility.id, robotId, wifi), requestNavigationScene(facility.id, robotId, wifi)]).then(([result, scene]) => {
+        const check = validatePlayback(scene, result);
+        if (check.status !== 'VALID') throw new Error('Playback validation stopped · ' + check.reason);
         if (live) setPlan(result);
       }).catch((err) => { if (live) setError(err.message); });
     }
@@ -78,7 +100,7 @@ export function ConnectedSimulationScreen({ facility, robots, initialRobotId, on
   const traveled = playback && frame ? playback.phases.slice(0, frame.index).filter((p) => p.kind === 'move').map((p) => [p.from, p.to]) : [];
   if (frame?.phase.kind === 'move') traveled.push([frame.phase.from, frame.at]);
 
-  if (facility?.floorPlan) return <UploadedSimulationScreen facility={facility} robots={robots} initialRobotId={initialRobotId} onBack={onBack} />;
+  if (facility?.floorPlan) return <UploadedSimulationScreen facility={facility} robots={robots} initialRobotId={initialRobotId} onRobotChange={onRobotChange} onBack={onBack} />;
 
   return (
     <div className="h-full overflow-y-auto bg-slate-50 p-4 lg:p-6">
@@ -95,7 +117,7 @@ export function ConnectedSimulationScreen({ facility, robots, initialRobotId, on
           <>
             <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
               <label className="text-xs font-semibold text-slate-600">Robot
-                <select className="mt-1 block w-full rounded-lg border border-slate-200 p-2 text-sm text-slate-900" value={robotId} onChange={(e) => setRobotId(e.target.value)}>
+                <select className="mt-1 block w-full rounded-lg border border-slate-200 p-2 text-sm text-slate-900" value={robotId} onChange={(e) => { setRobotId(e.target.value); onRobotChange(e.target.value); }}>
                   {robots.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                 </select>
               </label>
