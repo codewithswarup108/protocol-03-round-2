@@ -1,174 +1,125 @@
 # Robot Deployment Readiness & Spatial Compatibility
 
-**Assess Buildings. Match Robots. Enable Deployment.**
+**Assess buildings. Match robots. Enable deployment.**
 
-Protocol 03 — National-Level Hackathon Build (`CV-P03-042`).
+A web workspace for evaluating whether a mobile robot can navigate a building. Upload a floor plan or use an illustrative blueprint, verify spatial measurements, compare robot requirements, and explore routes before deployment.
 
-An interactive architectural intelligence workspace that evaluates building floor plans against autonomous robot clearance, slope, and Wi-Fi requirements — flagging every unverified AI estimate as `UNKNOWN` until human confirmation.
+Built for **Code Variant · Protocol 03 · Round 2 · CV-P03-042** by **Swarup Holkar**.
 
----
+[Live website](https://protocol-03-round-2.vercel.app) · [GitHub repository](https://github.com/codewithswarup108/protocol-03-round-2) · [LinkedIn](https://www.linkedin.com/in/swarupholkar21/)
 
-## Deployment workflow
+## What the project does
 
-The overview compares building constraints with a selected robot. The workflow includes Capture, Analyze, Verify, Match, Simulate, and Report. The Hospital Wing B simulation uses a connected illustrative schematic with project measurements and a selectable simulated Wi-Fi verification. CargoMax stops before D2, searches the verified graph, and takes the bypass when feasible. Select **Unverified (demo)** or **Project verification** to see the no-route outcome with the default seed data.
+- **Capture** a PNG or JPEG floor plan, or start with the Hospital Wing B or Warehouse Zone A blueprint.
+- **Analyze** visible spatial features using optional Gemini-assisted extraction or manual placement.
+- **Verify** dimensions, slopes and Wi-Fi coverage. Unverified information stays **UNKNOWN**.
+- **Match** robot profiles against verified constraints using deterministic rules.
+- **Simulate** manual movement or autonomous route playback, including obstacle avoidance, alternate routes, robot footprints and clearance measurements.
+- **Report** readiness, blockers and prioritized improvement suggestions.
 
-The backend uses Dijkstra on independently evaluated edges. Corridor containment and obstacle checks use a conservative bounding circle derived from the robot footprint. Doorway clearance, slope and Wi-Fi are evaluated from the project or the explicitly selected demo scenario. The Hospital Wing B schematic is illustrative. Uploaded plans support a manually mapped navigation graph. All robot specifications and seeded measurements are demonstration data. This is a planning prototype, not a physical controller or safety certification.
+The included CareBot Lite, CargoMax AMR and CleanSweep Pro profiles are illustrative. The simulator is a planning prototype and does not control physical robots or provide safety certification.
 
-The simulation endpoint is `POST /api/projects/hospital-wing-b/simulation/plan` with `robot_id` and `wifi_scenario` (`project`, `available`, or `unknown`). Planning does not change stored verification.
+## Run locally
 
-## Simulate an uploaded floor plan
+Requirements are Python 3.12+ and Node.js 20+.
 
-1. Create or open a project and upload a PNG or JPEG floor plan in Capture.
-2. In Analyze, calibrate the image using two points and a known distance. Run AI extraction when configured, or place features manually.
-3. In Verify, confirm measurements and Wi-Fi coverage for the relevant features.
-4. Open Simulate. Place start, goal and waypoint nodes on the image. Connect them with straight segments, adding waypoints around bends.
-5. For each connection, enter its minimum clear width and maximum slope, link applicable features and the verified Wi-Fi zone, then confirm the connection.
-6. Draw walls and obstacles as rectangles. Confirm the complete wall and obstacle survey, then save the navigation map.
-7. Select a robot, start and destination. Evaluate the route and start playback.
-
-Unknown measurements, missing Wi-Fi verification, unverified connections, missing calibration and footprint collisions prevent a route from being cleared. Replacing the image requires reviewing the map and verifying measurements again. Mapping and verification are manual. The image alone cannot establish physical dimensions or connectivity.
-
-Uploaded projects use `GET/PUT /api/projects/{id}/navigation-graph` and `POST /api/projects/{id}/simulation/plan` with `robot_id`, `start_id` and `goal_id`.
-
----
-
-## Repository Structure
-
-```text
-├── backend/
-│   ├── app/
-│   │   ├── config.py             # Environment configuration
-│   │   ├── database.py           # SQLAlchemy engine, WAL mode, FK pragmas, session dependency
-│   │   ├── main.py               # FastAPI app, CORS, lifespan init + seed, /api/health
-│   │   ├── models.py             # ORM entities: Project, Zone, RobotProfile, Assessment
-│   │   ├── schemas.py            # Strict Pydantic v2 request/response schemas & validators
-│   │   ├── seed.py               # Idempotent seed data (3 robots, 2 demo facilities)
-│   │   ├── routers/              # projects, zones, robots, assessments routers
-│   │   ├── services/             # Modular DB/domain services
-│   │   └── tests/                # Pytest test suite (13 tests)
-│   ├── .env.example
-│   └── requirements.txt
-├── src/
-│   ├── components/               # Header, Sidebar, FloorPlanCanvas (SVG), Inspector, Modals, Toasts
-│   │   └── screens/              # Capture, Analyze, Verify, Match, Report, WorkspaceViews
-│   ├── data/                     # Static SVG architectural templates & fallback types
-│   ├── services/                 # api.js, projectService.js, zoneService.js, robotService.js, assessmentService.js
-│   └── utils/                    # Deterministic frontend demonstration rules engine
-├── .env.example
-├── package.json
-└── vite.config.js                # Proxies /api -> http://127.0.0.1:8000 in dev
-```
-
----
-
-## Environment Configuration
-
-### Backend (`backend/.env.example`)
-Copy `backend/.env.example` to `backend/.env` only if you want to override defaults:
-- `DATABASE_URL` — defaults to `sqlite:///./data/readiness.db` (persisted at `backend/data/readiness.db`, git-ignored)
-- `CORS_ORIGINS` — defaults to `http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173`
-- `AUTO_SEED_DEMO_DATA` — defaults to `true` (safely seeds only missing robot profiles and seeds demo projects only on an empty database)
-
-### Frontend (`.env.example`)
-- `VITE_API_BASE_URL` — optional; leave blank during `npm run dev` so Vite proxies `/api/*` directly to `http://127.0.0.1:8000`.
-
----
-
-## Running Locally
-
-For a single-command launch from the repository root, install dependencies and run
-
-```powershell
+```bash
+git clone https://github.com/codewithswarup108/protocol-03-round-2.git
+cd protocol-03-round-2
 python -m pip install -r backend/requirements.txt
 npm install
 python start.py
 ```
 
-Open `http://localhost:5173`. Select **Launch simulation** on the overview. The launcher expects ports 8000 and 5173 to be free.
+Open **http://localhost:5173**. The launcher starts FastAPI on port 8000 and Vite on port 5173. The API documentation is at **http://127.0.0.1:8000/docs**.
 
-### 1. Start the Backend (FastAPI + SQLite)
+To run the services separately:
 
 ```bash
 cd backend
-python -m pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+python -m uvicorn app.main:app --reload --port 8000
 ```
 
-Interactive OpenAPI docs:
-- Swagger UI: `http://127.0.0.1:8000/docs`
-- ReDoc: `http://127.0.0.1:8000/redoc`
-
-Database file location:
-- `backend/data/readiness.db` (auto-created on first startup with WAL mode and foreign key constraints enabled).
-
-### 2. Start the Frontend (React + Vite)
-
-In a second terminal from the repository root:
+From the repository root in another terminal:
 
 ```bash
-npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`.
+## Test the workflow
 
----
+### Sample blueprints
 
-## API Endpoint Overview
+1. Open a facility and review its features in **Verify**.
+2. Choose a robot in **Match** and open **Simulate**.
+3. Select **Manual navigation** to drag the robot, use the arrow keys, rotate with Q/E or the heading control, and inspect the clearance panel.
+4. Select **Autonomous navigation** to play, pause or step through the evaluated route. Try CargoMax AMR and the simulated available Wi-Fi scenario to explore the bypass.
+5. Change the Wi-Fi scenario to project verification or unverified to see how missing evidence affects the route. Review **Report** for the assessment.
 
-### Health
-- `GET /api/health` — Application status, version, and active SQLite connection check.
+### Uploaded floor plans
 
-### Projects
-- `GET /api/projects` — List all projects with zone counts.
-- `POST /api/projects` — Create a new project.
-- `GET /api/projects/{project_id}` — Retrieve project details and related spatial features.
-- `PATCH /api/projects/{project_id}` — Update project metadata.
-- `DELETE /api/projects/{project_id}` — Delete project and cascade-delete its zones and assessments.
+1. Create a project and upload a PNG or JPEG in **Capture**.
+2. In **Analyze**, calibrate the image with two points and a known distance. Extract or place features.
+3. In **Verify**, confirm the relevant measurements and connectivity.
+4. Open **Simulate**. Place start, destination and waypoint nodes, then connect them around bends.
+5. Enter and verify each connection's clear width and slope, link relevant features and Wi-Fi coverage, and mark walls and obstacles. Confirm the obstacle survey and save the map.
+6. Select the robot and endpoints, then evaluate or run the simulation.
 
-### Spatial Features / Zones
-- `GET /api/projects/{project_id}/zones` — List all spatial features for a project.
-- `POST /api/projects/{project_id}/zones` — Create a spatial feature with strict unit/range validation.
-- `GET /api/zones/{zone_id}` — Retrieve spatial feature details.
-- `PATCH /api/zones/{zone_id}` — Update feature details and independent verification flags (`measurement_verified`, `slope_verified`, `wifi_verified`).
-- `DELETE /api/zones/{zone_id}` — Delete a spatial feature.
+Missing calibration, unverified connections and required Wi-Fi evidence prevent a route from passing. Replacing an image requires reviewing its navigation map. The orange distance line measures the nearest robot-body-to-obstacle separation using the map scale.
 
-Supported `feature_type` values: `doorway`, `corridor`, `ramp`, `obstacle`, `wifi_zone`, `entrance`, `intersection`, `destination`.
+## Technology stack
 
-### Robot Profiles
-- `GET /api/robots` — List seeded robot profiles (`CareBot Lite`, `CargoMax AMR`, `CleanSweep Pro`).
-- `GET /api/robots/{robot_id}` — Retrieve a single robot profile (keeps `physical_width_cm` distinct from `required_clearance_cm`).
+| Layer | Technology |
+| --- | --- |
+| Interface | React, Vite, Tailwind CSS, Lucide React |
+| Visualization | SVG, Three.js |
+| API | Python, FastAPI, Pydantic |
+| Data | SQLAlchemy, SQLite |
+| Image processing | Pillow |
+| Optional AI extraction | Google Gemini |
+| Hosting | Vercel |
 
-### Assessments (Storage Foundation)
-- `GET /api/projects/{project_id}/assessments` — Retrieve assessment history for a project.
-- `POST /api/projects/{project_id}/assessments` — Create an assessment record initialized with `status: "pending"`.
+## Configuration
 
----
+Local defaults require no API key. Optional backend settings can be placed in `backend/.env`, using `backend/.env.example` as a starting point.
 
-## Running Tests & Production Build
+- `GEMINI_API_KEY` enables optional AI extraction. Without it, use manual feature placement.
+- `DATABASE_URL` overrides the local SQLite database.
+- `UPLOAD_DIR` overrides the local upload directory.
+- `CORS_ORIGINS` configures allowed frontend origins when hosting the API separately.
+- `VITE_API_BASE_URL` optionally points the frontend at a separate API origin. Leave it empty for local development and the bundled Vercel deployment.
 
-### Backend Tests (Pytest)
+Local data is stored under `backend/data` and is excluded from Git. The Vercel configuration deploys the Vite frontend and FastAPI backend together. Its default filesystem storage is temporary and may differ between function instances. Durable multi-user storage requires a hosted database and persistent file storage.
+
+## Tests and build
+
+From the repository root:
+
 ```bash
-cd backend
-python -m pytest app/tests -v
-```
-
-### Frontend Production Build
-```bash
+python -m pytest backend/app/tests -q
+node --test src/utils/spatialNavigation.test.js src/utils/simulationPlayback.test.js
 npm run build
-node --test src/utils/simulationPlayback.test.js
 ```
 
-## Manual navigation workspace
+## Project structure
 
-Open a facility's simulation workspace and select **Manual navigation**. Choose a robot, start and destination, then start a trial. Drag the robot or focus the map and use the arrow keys. Rotate with the handle, Q/E or the heading field. The workspace supports touch dragging, zoom, pan, undo, reset and JSON trial export.
+```text
+backend/app/       FastAPI routes, models, assessment and navigation services
+backend/app/tests/ Backend tests
+src/components/    Workspace, landing page and simulation views
+src/data/          Illustrative blueprint geometry
+src/services/      API client and data adapters
+src/utils/         Navigation, playback and compatibility utilities
+vercel.json        Frontend and backend deployment routing
+```
 
-Hospital Wing B includes the D2 clearance conflict and a bypass. Choose CargoMax AMR and the simulated available Wi-Fi scenario to explore the bypass. Choose unverified Wi-Fi to demonstrate a route that cannot be completed with verified constraints.
+## API highlights
 
-Uploaded plans require calibration, mapped connections with verified widths and slopes, linked feature and Wi-Fi verification where applicable, and a confirmed obstacle survey. Unmapped or unverified areas cannot be accepted as deployment-ready. Coordinates are shown in pixels when calibration is unavailable.
+- `GET /api/health` checks application and database availability.
+- `GET /api/projects` and `GET /api/robots` list facilities and robot profiles.
+- `POST /api/projects/{id}/evaluate` evaluates selected robot profiles.
+- `POST /api/projects/{id}/simulation/scene` returns the navigation scene.
+- `POST /api/projects/{id}/simulation/plan` evaluates a route using a robot ID and applicable navigation options.
+- `GET/PUT /api/projects/{id}/navigation-graph` retrieves or saves a manually mapped uploaded plan.
 
-The simulation uses SVG map coordinates, oriented operating envelopes for passage width and conservative swept bounds for obstacle collision. Turns use a conservative envelope. Speed comes from pointer timing and is simulated. The app has no physical robot or live sensor connection and does not certify safety.
-
-The manual workspace can display a recalculated route guide over verified connections. The orange measurement line joins the nearest points on the physical robot body and mapped obstacle. The distance panel also shows the operating envelope and center-to-obstacle distance. Measurements use the calibrated map scale.
-
-Run the navigation tests with `node --test src/utils/spatialNavigation.test.js src/utils/simulationPlayback.test.js`. Backend tests also check playback against the shared validator when Node.js is installed.
+The planner evaluates mapped connections and uses conservative footprint bounds for collision checks. AI estimates and simulated Wi-Fi scenarios are not physical measurements.
